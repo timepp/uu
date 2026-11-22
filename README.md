@@ -65,6 +65,62 @@ setBootstrapAutoLoad(false)
 Importing `uu.ts` itself has no browser side effects. `enableBootstrap()` and
 `enableFontAwesome()` remain available for explicit early initialization.
 
+## Editing multiple objects
+
+`editObjects(objects, options)` opens a dialog to edit one top-level property
+across multiple objects. Properties come from all objects, `propTypes`, and `propValues`.
+Types are inferred from the first object containing the property, unless
+overridden in `propTypes`. Supported types are `string`, `number`, `boolean`, and `array`.
+
+```typescript
+const changed = await uu.editObjects(items, {
+    title: 'Edit selected items',
+    propTypes: { tags: 'array', price: 'number' },
+    propValues: { status: ['draft', 'active'], tags: ['eco', 'gift'] },
+})
+if (changed) {
+    // Persist these changed copies; the original items have not been mutated.
+}
+```
+
+The editor starts with a **prop name** input group, followed by a headerless table
+with three labeled rows: **value type**, **current value(s)**, and **new value**.
+The current-values cell shows unique values as padded, bordered inline spans.
+Strings appear as plain text, without surrounding quotes. Empty strings display
+as `<empty>` and missing properties as `<missing>`, both with pale-yellow backgrounds.
+Literal strings containing these labels retain ordinary value styling.
+The spans wrap naturally with vertical spacing between rows, in first-seen order.
+Arrays use structural equality for deduplication. Missing
+properties and explicit `undefined` remain distinct. The preview shows up to five
+values, each shortened to 80 characters. When values are omitted or shortened,
+a `...` item follows the visible values with the same styling. Clicking it or pressing Enter/Space
+while it is focused opens all unique values in a scrollable dialog.
+The separate **New value** input starts empty when changing properties or operations.
+Strings, finite numbers, and booleans support replacement without an operation
+selector. Booleans use a true/false dropdown. Arrays show the operation selector and support Replace,
+Add (append, retaining duplicates), and Delete (remove all matching strings).
+Enter one string per line, with no trimming; empty input means an empty array.
+Existing non-string array elements are retained by Add and Delete.
+Add and Delete treat missing/undefined values as empty arrays and reject other
+non-array values; Replace can overwrite any value using the selected type.
+
+`propValues` limits a property's new values to a list of strings, finite numbers,
+or booleans. Scalars use a dropdown, and arrays use a multi-select list with the
+same Replace/Add/Delete operations. Scalar choices match the selected property
+type; empty or incompatible choice lists display an error. Existing values stay
+visible even when outside the allowed list. Array Add/Delete retain existing
+elements outside the list; Replace uses only selected allowed values.
+Properties absent from every object require an explicit `propTypes` entry.
+
+OK returns shallow copies of only the objects whose selected property changed,
+in input order. Other properties are retained, including nested references;
+each changed array is independent. No edits or empty input objects return `[]`.
+Cancel, Escape, or closing the dialog returns `undefined`.
+
+The editor grows with its content up to 90% of the viewport height, then scrolls
+the content while keeping its action buttons visible. `showDialog` respects
+explicit `style.height` and `style.width`; use `height: 'fit-content'` for dynamic content.
+
 ## Recreating array views
 
 The UI test page includes a **UU Feature Showcase** with 36 synthetic products
@@ -73,6 +129,10 @@ sorting and formatting, charts, pagination, table/tile/wall views, selection,
 comparison, JSON export, and incremental loading. The demo initially loads
 24 products, provides an interaction guide, and has its own resettable saved
 settings.
+
+Select products in the showcase and choose **edit** from the options menu to
+try batch editing. Confirmed edits update the displayed data and survive view
+recreation (including already loaded products), but reset on page reload.
 
 `visualizeArray()` renders a data snapshot. When the data changes, create a new
 view and replace the old element. Reuse the same `stateKey` to restore the

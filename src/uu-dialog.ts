@@ -65,11 +65,13 @@ export function showDialog<T>(title: string, content: string | HTMLElement | und
         })
     }
     closeButton.onclick = () => finish()
-    const container = createElement(dialog, 'div', ['uu-dialog-main'], '', { display: 'flex', flexDirection: 'column', flex: '1', minHeight: '0' })
-    const contentArea = createElement(container, 'div', ['uu-dialog-content'], '', { flex: '1', overflow: 'auto', padding: '0 10px', outline: 'none' }, { tabIndex: -1 })
+    const contentFlex = options.style?.height === 'auto' || options.style?.height === 'fit-content' ? '0 1 auto' : '1'
+    const container = createElement(dialog, 'div', ['uu-dialog-main'], '', { display: 'flex', flexDirection: 'column', flex: contentFlex, minHeight: '0' })
+    const contentArea = createElement(container, 'div', ['uu-dialog-content'], '', { flex: contentFlex, minHeight: '0', overflow: 'auto', padding: '0 10px', outline: 'none' }, { tabIndex: -1 })
     if (typeof content === 'string') contentArea.textContent = content
     else if (content) contentArea.appendChild(content)
     const footer = createElement(container, 'div', ['uu-dialog-footer', 'mt-2', 'mb-2'])
+    if (contentFlex === '0 1 auto') header.style.flexShrink = footer.style.flexShrink = '0'
     const buttons: Record<string, HTMLButtonElement> = {}
     if (options.actions) {
         createElement(footer, 'hr', ['uu-dialog-separator'])
@@ -94,8 +96,8 @@ export function showDialog<T>(title: string, content: string | HTMLElement | und
     dialog.showModal()
     try { contentArea.focus({ preventScroll: true }) } catch { contentArea.focus() }
     if (content || options.actions) {
-        dialog.style.height = `${dialog.offsetHeight + 1}px`
-        dialog.style.width = `${dialog.offsetWidth + 1}px`
+        if (!options.style?.height) dialog.style.height = `${dialog.offsetHeight + 1}px`
+        if (!options.style?.width) dialog.style.width = `${dialog.offsetWidth + 1}px`
     }
     return promise
 }

@@ -81,6 +81,8 @@ function createLoadMoreTable() {
 }
 
 function createShowcase() {
+    let data = [...demoItems]
+    let loaded = 24
     const root = uu.createElement(null, 'div', ['uu-demo'])
     uu.createElement(root, 'p', ['text-muted'], '36 synthetic products; 24 initially loaded. All data is fixed, and preview images are generated locally.')
     const guide = uu.createElement(root, 'ul', ['small'])
@@ -88,7 +90,7 @@ function createShowcase() {
         'Filter category, status, shipping.region, and tags. Ctrl-click adds values; All clears a row. Hidden columns can still filter.',
         'Try text search "eco", or expressions: price > 50 && featured, shipping.region === "North", tags.includes("gift"). Press Enter to apply.',
         'Switch table / tile / wall; click sortable headers, choose columns, change page size, or open Charts for price, rating, dates, booleans, and colors.',
-        'Select items with checkboxes or Ctrl-click. The options menu offers comparison, selection summaries, and JSON export. Hover and press F to open it; use Sort for random ordering.',
+        'Select items with checkboxes or Ctrl-click. The options menu offers edit, comparison, selection summaries, and JSON export. Edits last until page reload. Hover and press F to open it; use Sort for random ordering.',
         'Select description to try folded text, currency to see a uniform field, and ["shipping.region"] to contrast a literal dotted key with shipping.region.',
         'Use + to load six more items at a time. Recreate the view or reload the page to restore saved settings; Reset affects only this demo.',
     ]) uu.createElement(guide, 'li', [], text)
@@ -115,8 +117,7 @@ function createShowcase() {
         return url
     }
     function render() {
-        const items = demoItems.slice(0, 24)
-        let loaded = items.length
+        const items = data.slice(0, loaded)
         const view = uu.visualizeArray(items, {
             stateKey,
             pageSize: 6,
@@ -162,6 +163,19 @@ function createShowcase() {
                 Inspect: () => { void uu.showDialog(item.name, uu.visualizeObject(item), { actions: ['Close'] }) },
             }),
             multiItemActions: {
+                edit: async selected => {
+                    const source = Symbol('source')
+                    const changed = await uu.editObjects(selected.map(item => ({ ...item, [source]: item })), {
+                        title: `Edit selected ${selected.length} products`,
+                        propTypes: { tags: 'array', note: 'string' },
+                        propValues: { status: Object.keys(statusColors), tags: [...new Set(data.flatMap(item => item.tags))] },
+                    })
+                    if (changed === undefined) return
+                    const replacements = new Map(changed.map(({ [source]: original, ...item }) => [original, item]))
+                    data = data.map(item => replacements.get(item) ?? item)
+                    feedback.textContent = `${changed.length} products edited. Changes last until page reload.`
+                    if (changed.length > 0) render()
+                },
                 'Selection Summary': selected => {
                     feedback.textContent = `${selected.length} selected: ${selected.map(item => item.id).join(', ')}; combined price $${selected.reduce((sum, item) => sum + item.price, 0).toFixed(2)}.`
                 },
@@ -171,9 +185,9 @@ function createShowcase() {
                 feedback.textContent = `Chart value clicked: ${property} = ${value}.`
             },
             loadMore: async () => {
-                const next = demoItems.slice(loaded, loaded + 6)
+                const next = data.slice(loaded, loaded + 6)
                 loaded += next.length
-                feedback.textContent = next.length ? `Loaded ${loaded} / ${demoItems.length} products.` : 'All 36 products are loaded.'
+                feedback.textContent = next.length ? `Loaded ${loaded} / ${data.length} products.` : 'All 36 products are loaded.'
                 return next
             },
         })
