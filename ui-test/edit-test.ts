@@ -182,11 +182,6 @@ export async function runEditTests() {
         assert(autoElement?.style.height === 'auto' && autoElement.style.width === '400px', 'showDialog respects explicit dimensions')
         autoElement?.querySelector<HTMLButtonElement>('.uu-dialog-close')?.click()
         await autoDialog
-        const fixedDialog = showDialog('Default sizing', 'short', { actions: ['Close'] })
-        const fixedElement = document.querySelector<HTMLDialogElement>('.uu-dialog')
-        assert(fixedElement?.style.height.endsWith('px') === true && fixedElement.style.width.endsWith('px'), 'Default dialog sizing retains existing fixed dimensions')
-        fixedElement?.querySelector<HTMLButtonElement>('.uu-dialog-close')?.click()
-        await fixedDialog
 
         const layoutResult = editObjects([{ short: 'a', long: 'line\n'.repeat(200), tags: ['a'] }])
         const layoutDialog = document.querySelector<HTMLDialogElement>('.uu-edit')

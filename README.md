@@ -31,6 +31,11 @@ const defaults = { query: '', limit: 20 }
 const runtimeParams = { query: 'status:active' }
 const input = uu.createInputArea(parent, defaults, {}, 'table', 'search', runtimeParams)
 ```
+
+`createDataArea()` catches synchronous and asynchronous renderer failures, logs
+the error, and displays its message as plain text in the content area. Failed
+content can still be folded, and clicking the render button again retries with
+the current inputs and clears the previous error state.
  
 ### With package installation
 
@@ -124,7 +129,7 @@ explicit `style.height` and `style.width`; use `height: 'fit-content'` for dynam
 ## Recreating array views
 
 The UI test page includes a **UU Feature Showcase** with 36 synthetic products
-from [demo-data.ts](./ui-test/demo-data.ts). Run `npm run ui-test` to try nested filters, custom
+from [demo-data.ts](./ui-test/demo-data.ts). Run `deno task ui-test` to try nested filters, custom
 sorting and formatting, charts, pagination, table/tile/wall views, selection,
 comparison, JSON export, and incremental loading. The demo initially loads
 24 products, provides an interaction guide, and has its own resettable saved
@@ -204,13 +209,39 @@ const filter = new uu.PropertyFilter(parent, items, 'orders-filter', {
 })
 ```
 
+The filter-property picker supports sorting by count (distinct values, highest
+first) or property name (ascending/descending), without changing the selected
+properties' order. The values dialog likewise supports count and value sorting.
+In the property picker, search, icon-only sorting, and select-all/clear actions
+are separate groups on the same toolbar, in that order. Options use the same
+outline, hover, and primary selected-button styles as the Sort dialog; the
+selected-properties area keeps its pale yellow highlight. The selected properties
+appear below all options with their label on the same row. Drag
+selected properties horizontally to reorder, regardless of the pointer's
+vertical position.
+
+The visible-property picker provides text buttons for `Select all`, `Select none`,
+and `Select differing props`. The latter replaces the selection with properties
+whose values differ across all loaded items, using the same serialized-value
+comparison as `hideUniformProps`, and includes the index and actions columns when
+enabled. Filtering and paging preserve this comparison scope. Click OK to apply
+the selection to the current view style.
+
 Row selection, scroll position, focus, and unsubmitted filter text are not
 restored. Random sorting restores the mode, not the previous shuffled order.
 
 ## Array selection and actions
 
 Items are always selectable in table, tile, and wall views; `enableSelection`
-has been removed. Hover over an item to reveal its checkbox.
+has been removed. Hover over an item to reveal its checkbox and a vertical
+three-dot button on its right. Clicking the three-dot button opens its context
+menu without invoking item click callbacks. If the item is already selected,
+the entire selection is preserved, including selection order, so the menu can
+offer multi-item actions. Otherwise, the selection is replaced with that item.
+The button uses a primary-color highlight on hover or keyboard focus.
+Item menus put item actions first, followed by selection controls and selection
+actions; they omit global features such as Charts and View Original Data.
+Clicking the button again closes the menu.
 Tile cards also show a subtle table-like hover highlight without changing their
 background or selected outline. Clicking the item
 replaces the selection with that item; clicking its checkbox adds or removes it
@@ -227,12 +258,18 @@ The options menu separates global features, selection controls, and actions for
 the current selection. Clicking outside the menu, choosing an action, or clicking
 its trigger again closes it. `Select All` and `Invert Selection` operate on all filtered
 results across pages, leaving selections outside the filter unchanged.
-Hover over a view and press `F` to toggle the same menu at the mouse position
-(clamped to the viewport). The shortcut targets the innermost view and is ignored
+Hover over a view and press `F` to toggle a menu at the mouse position
+(clamped to the viewport). When hovering over an item, `F` follows the same
+selection rules as its three-dot button without invoking item click callbacks.
+Opening a menu focuses its trigger, so switching items with `F` does not leave
+the previous item's button highlighted. Outside an item, the current selection
+is preserved and the full options menu, including global features, is shown.
+The shortcut targets the innermost view and is ignored
 while editing text, composing input, or holding Ctrl, Alt, or Meta.
 `Clear Selection` clears everything, including hidden selections.
 With one item selected, its `itemActions` (including the default raw-data action
-unless `noDefaultActions` is set) appear in the final section. `multiItemActions`
+unless `noDefaultActions` is set) appear first in item menus and in the final
+section of the options menu. `multiItemActions`
 appear whenever the selection is nonempty and receive all selected items,
 including hidden ones, in selection order. With two or more selected items,
 `Compare Selected Items` compares all selected items in selection order using
@@ -292,8 +329,21 @@ implicit object-to-string conversion failures for serialized browser objects.
 Custom keys apply to initial sorting, header clicks, and multi-column sorting
 in all views. They are not used for random sorting. Callbacks should be pure
 and inexpensive because they may run multiple times during comparisons.
+The toolbar's slider-icon button (tooltip: `Sort settings`) opens sorting settings; it does not
+immediately sort the data. Confirm with `OK` to apply the settings.
 
 ## Styling and CSS hooks
+
+`showDialog()` sizes itself to its content by default, including changes after
+opening. Explicit `options.style.width` and `height` are preserved, including
+viewport units. Manual resizing uses the browser's native dialog resize behavior.
+Content exceeding the available viewport scrolls inside `.uu-dialog-content`.
+For a view with its own scroll container, constrain the dialog height and use
+a flex layout with `min-height: 0` on the content area and nested flex containers.
+`showJsonResult()` already does this so scrolling stays inside CodeMirror while
+the dialog header and actions remain visible.
+Very short dialogs with long, wrapping titles or search panels can leave no
+space for the viewer; increase the available height or shorten the title.
 
 UU adds stable `uu-*` classes to the roots and important structural elements of
 the UI it creates. Use these classes instead of depending on element nesting or
@@ -361,6 +411,12 @@ uu exposes all its internal states, owned local storages, and injected styles in
 
 ## Development
 
+Development commands are defined in `deno.json`. Run `deno task` to list them,
+`deno task test` for tests, and `deno task build:all` for standard and bundled
+outputs. Deno tasks resolve the installed development tools from `node_modules`.
+The npm `prepublishOnly` hook delegates to the Deno task of the same name, so
+`npm publish` still builds the package automatically.
+
 ### File structure
 
 - `package.json`: used for publishing the package to npm registry
@@ -378,22 +434,24 @@ uu exposes all its internal states, owned local storages, and injected styles in
 - `script/test.ts`: script for cli test
 - `ui-test`: directory for UI tests
 
-To run the array sorting regression checks, start `npm run ui-test`, then run
+To run the array sorting regression checks, start `deno task ui-test`, then run
 `(await import('./sorting-test.ts')).runSortingTests()` in the browser console.
 For view-state persistence checks, run
 `await (await import('./state-test.ts')).runStateTests()`.
+For dialog sizing and CodeMirror scrolling checks, run
+`await (await import('./dialog-test.ts')).runDialogTests()`.
 
 ### Publishing
 
-First you need to invoke npm command to update the version:
+First update the version:
 
 ```shell
-npm run incver
+deno task incver
 ```
 
 #### Publish to npm
 
-1. Run `npm run build:all` to build the standard and bundled outputs
+1. Run `deno task build:all` to build the standard and bundled outputs
 1. commit local changes (and push to remote repository)
 1. Run `npm publish` to publish the package to the npm registry
 
