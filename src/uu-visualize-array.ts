@@ -271,6 +271,7 @@ export function visualizeArray<T extends object>(arr: T[], cfg: Partial<Visualiz
     // persist state
     const state = tu.createObservableState(cfg.stateKey || null, {
         sortBy: (cfg.sortBy || []) as VisualizeConfig<T>['sortBy'],
+        sortHistory: [] as VisualizeConfig<T>['sortBy'][],
         randomSort: false,
         filter: cfg.filter || '',
         pageSize: cfg.pageSize,
@@ -1028,7 +1029,7 @@ export function visualizeArray<T extends object>(arr: T[], cfg: Partial<Visualiz
         type SortSetting = VisualizeConfig<T>['sortBy'][number]
         type SortResult = { sortBy: SortSetting[], randomSort: boolean }
         return showDialog<SortResult>('Sort By', undefined, {
-            actions: ['Random', 'OK', 'Cancel'],
+            actions: ['History', 'Random', 'OK', 'Cancel'],
             softDismissable: true,
             style: { width: '80vw' }
         }, (elements, finish) => {
@@ -1056,6 +1057,17 @@ export function visualizeArray<T extends object>(arr: T[], cfg: Partial<Visualiz
             const properties = createElement(container, 'div', ['uu-va-sort-props', 'd-flex', 'overflow-auto', 'flex-wrap', 'gap-2', 'p-2'])
             const propertyButtons = new Map<string, { button: HTMLButtonElement, order: HTMLElement }>()
             const sortLabel = (setting: SortSetting) => `${setting.prop} ${toArrow(setting.order)}`
+            const historyButton = elements.buttons['History']
+
+            associateDropdownActions(historyButton, () => (state.sortHistory || []).map(history => ({
+                name: history.map(sortLabel).join(', '),
+                action: () => {
+                    finish({
+                        sortBy: history.map(setting => ({ ...setting })),
+                        randomSort: false
+                    })
+                }
+            })))
 
             function updateUI() {
                 selectedItems.setStrings(sortBy.map(sortLabel))
@@ -1069,6 +1081,8 @@ export function visualizeArray<T extends object>(arr: T[], cfg: Partial<Visualiz
                 randomButton.classList.toggle('btn-warning', randomSort)
                 randomButton.classList.toggle('btn-outline-secondary', !randomSort)
                 randomButton.replaceChildren(fa('fa-random'), document.createTextNode(` Random: ${randomSort ? 'On' : 'Off'}`))
+                historyButton.disabled = (state.sortHistory?.length || 0) === 0
+                historyButton.replaceChildren(fa('fa-history'), document.createTextNode(' History'))
             }
 
             for (const prop of allPropsWithRaw) {
@@ -1108,6 +1122,13 @@ export function visualizeArray<T extends object>(arr: T[], cfg: Partial<Visualiz
         if (r === undefined) return
         state.sortBy = r.sortBy
         state.randomSort = r.randomSort
+        if (!r.randomSort && r.sortBy.length > 0) {
+            const key = JSON.stringify(r.sortBy)
+            state.sortHistory = [
+                r.sortBy.map(setting => ({ ...setting })),
+                ...(state.sortHistory || []).filter(history => JSON.stringify(history) !== key)
+            ].slice(0, 5)
+        }
         applySort()
         pager.gotoPage(0)
     }
