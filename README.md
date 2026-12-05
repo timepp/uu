@@ -329,8 +329,14 @@ implicit object-to-string conversion failures for serialized browser objects.
 Custom keys apply to initial sorting, header clicks, and multi-column sorting
 in all views. They are not used for random sorting. Callbacks should be pure
 and inexpensive because they may run multiple times during comparisons.
-The toolbar's slider-icon button (tooltip: `Sort settings`) opens sorting settings; it does not
-immediately sort the data. Confirm with `OK` to apply the settings.
+The toolbar's sorting-icon button (tooltip: `Sort settings`) opens sorting settings.
+Confirm with `OK` to apply the settings. Click the sorting summary to its right
+to open the same `History` quick-selection menu as in the dialog. Selecting an
+entry immediately applies it, turns off random sorting, and returns to the first
+page. The summary is disabled while sorting history is empty.
+Applying settings saves both the previous and new non-empty property sorts,
+including previous sorts set through initial configuration or table headers.
+History keeps the five most recent distinct entries.
 
 ## Styling and CSS hooks
 
@@ -436,6 +442,8 @@ The npm `prepublishOnly` hook delegates to the Deno task of the same name, so
 
 To run the array sorting regression checks, start `deno task ui-test`, then run
 `(await import('./sorting-test.ts')).runSortingTests()` in the browser console.
+Run `await (await import('./sorting-test.ts')).runSortHistoryTests()` to check
+the toolbar and dialog sorting-history menus.
 For view-state persistence checks, run
 `await (await import('./state-test.ts')).runStateTests()`.
 For dialog sizing and CodeMirror scrolling checks, run

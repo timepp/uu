@@ -173,3 +173,164 @@ export function runSortingTests() {
     }
     return { passed: checks }
 }
+
+export async function runSortHistoryTests() {
+    const stateKey = `uu-sort-history-test:${crypto.randomUUID()}`
+    const items = [{ id: 'a', score: 10 }, { id: 'b', score: 2 }, { id: 'c', score: 0 }]
+    let checks = 0
+    const host = document.createElement('div')
+    document.body.appendChild(host)
+    function create(config: Partial<VisualizeConfig<typeof items[number]>> = {}) {
+        const view = visualizeArray(items, {
+            stateKey,
+            pageSize: 2,
+            renderStyles: ['table'],
+            renderOption: { props: ['id', 'score'] },
+            ...config,
+        })
+        host.appendChild(view)
+        return view
+    }
+    function required<E extends HTMLElement>(root: ParentNode, selector: string): E {
+        const element = root.querySelector<E>(selector)
+        if (!element) throw new Error(`Missing ${selector}`)
+        return element
+    }
+    function assert(condition: boolean, message: string) {
+        if (!condition) throw new Error(message)
+        checks++
+    }
+    function order(view: HTMLElement) {
+        return Array.from(view.querySelectorAll('.uu-va-table-row'))
+            .map(row => row.querySelector('.uu-va-table-cell')?.textContent).join(',')
+    }
+    function openDialog(view: HTMLElement) {
+        required(view, '.uu-va-sort-btn').click()
+        return required<HTMLDialogElement>(document, 'dialog:has(.uu-va-sort-dialog)')
+    }
+    function action(dialog: HTMLElement, label: string) {
+        const button = Array.from(dialog.querySelectorAll<HTMLButtonElement>('.uu-dialog-action'))
+            .find(button => button.textContent?.trim() === label)
+        if (!button) throw new Error(`Missing dialog action ${label}`)
+        button.click()
+    }
+    const settle = () => new Promise<void>(resolve => queueMicrotask(resolve))
+    try {
+        const view = create()
+        const hint = required<HTMLButtonElement>(view, '.uu-va-sort-hint')
+        assert(hint.disabled, 'Empty history must disable the summary')
+        hint.click()
+        assert(!document.querySelector('.uu-dropdown'), 'Empty history must not open a menu')
+
+        let dialog = openDialog(view)
+        required(dialog, '.uu-va-sort-prop:has(.uu-va-sort-prop-name)').click()
+        action(dialog, 'Cancel')
+        await settle()
+        assert(hint.disabled && order(view) === 'a,b', 'Cancel must preserve sorting and history')
+
+        dialog = openDialog(view)
+        const scoreButton = Array.from(dialog.querySelectorAll<HTMLButtonElement>('.uu-va-sort-prop'))
+            .find(button => button.querySelector('.uu-va-sort-prop-name')?.textContent === 'score')
+        if (!scoreButton) throw new Error('Missing score property')
+        scoreButton.click()
+        action(dialog, 'OK')
+        await settle()
+        assert(!hint.disabled && order(view) === 'c,b', 'Confirmed sorting must enable quick selection')
+
+        dialog = openDialog(view)
+        const descendingButton = Array.from(dialog.querySelectorAll<HTMLButtonElement>('.uu-va-sort-prop'))
+            .find(button => button.querySelector('.uu-va-sort-prop-name')?.textContent === 'score')
+        if (!descendingButton) throw new Error('Missing score property')
+        descendingButton.click()
+        action(dialog, 'OK')
+        await settle()
+        assert(order(view) === 'a,b', 'Dialog must still apply descending sorting')
+
+        hint.click()
+        const labels = Array.from(document.querySelectorAll('.uu-dropdown-item')).map(item => item.textContent)
+        hint.click()
+        dialog = openDialog(view)
+        action(dialog, 'History')
+        const dialogLabels = Array.from(dialog.querySelectorAll('.uu-dropdown-item')).map(item => item.textContent)
+        assert(JSON.stringify(labels) === JSON.stringify(dialogLabels) && labels.length === 2,
+            'Toolbar and dialog must offer the same history in the same order')
+        required(dialog, '.uu-dropdown-item:nth-child(2)').click()
+        await settle()
+        assert(!dialog.isConnected && order(view) === 'c,b', 'Dialog history must apply immediately')
+
+        dialog = openDialog(view)
+        action(dialog, 'Random: Off')
+        action(dialog, 'OK')
+        await settle()
+        const nextPage = Array.from(view.querySelectorAll<HTMLButtonElement>('.uu-va-pager button'))
+            .find(button => button.textContent === '>')
+        if (!nextPage) throw new Error('Missing next page button')
+        nextPage.click()
+        hint.click()
+        required(document, '.uu-dropdown-item').click()
+        assert(order(view) === 'c,b' && hint.textContent !== 'Random',
+            'Quick selection must turn off random sorting and return to the first page')
+        assert(!document.querySelector('.uu-dropdown'), 'Selecting history must close the menu')
+
+        const restored = create()
+        const restoredHint = required<HTMLButtonElement>(restored, '.uu-va-sort-hint')
+        assert(!restoredHint.disabled && order(restored) === 'c,b', 'Quick sorting and history must persist')
+        restoredHint.click()
+        assert(document.querySelectorAll('.uu-dropdown-item').length === 2, 'History must stay deduplicated')
+        restoredHint.click()
+        for (const source of ['initial', 'header']) {
+            localStorage.removeItem(stateKey)
+            const previousView = create(source === 'initial' ? { sortBy: [{ prop: 'score', order: 'asc' }] } : {})
+            if (source === 'header') {
+                const header = Array.from(previousView.querySelectorAll<HTMLElement>('.uu-va-table-head-cell'))
+                    .find(cell => cell.querySelector('.uu-va-sort-label')?.textContent === 'score')
+                if (!header) throw new Error('Missing score header')
+                header.click()
+            }
+            const previousHint = required<HTMLButtonElement>(previousView, '.uu-va-sort-hint')
+            const previousLabel = previousHint.textContent
+            assert(previousHint.disabled, `${source} sorting starts outside history`)
+            dialog = openDialog(previousView)
+            const button = Array.from(dialog.querySelectorAll<HTMLButtonElement>('.uu-va-sort-prop'))
+                .find(button => button.querySelector('.uu-va-sort-prop-name')?.textContent === 'score')
+            if (!button) throw new Error('Missing score property')
+            button.click()
+            action(dialog, 'OK')
+            await settle()
+            previousHint.click()
+            const entries = document.querySelectorAll<HTMLElement>('.uu-dropdown-item')
+            assert(entries.length === 2 && entries[1].textContent === previousLabel,
+                `Changing ${source} sorting must retain its previous setting`)
+            entries[1].click()
+            assert(order(previousView) === 'c,b', `Previous ${source} sorting must be restorable`)
+        }
+        for (const mode of ['clear', 'random']) {
+            localStorage.removeItem(stateKey)
+            const previousView = create({ sortBy: [{ prop: 'score', order: 'asc' }] })
+            const previousHint = required<HTMLButtonElement>(previousView, '.uu-va-sort-hint')
+            const previousLabel = previousHint.textContent
+            dialog = openDialog(previousView)
+            if (mode === 'random') {
+                action(dialog, 'Random: Off')
+            } else {
+                const button = Array.from(dialog.querySelectorAll<HTMLButtonElement>('.uu-va-sort-prop'))
+                    .find(button => button.querySelector('.uu-va-sort-prop-name')?.textContent === 'score')
+                if (!button) throw new Error('Missing score property')
+                button.click()
+                button.click()
+            }
+            action(dialog, 'OK')
+            await settle()
+            previousHint.click()
+            const entries = document.querySelectorAll<HTMLElement>('.uu-dropdown-item')
+            assert(entries.length === 1 && entries[0].textContent === previousLabel,
+                `${mode} sorting must retain the previous property sort`)
+            entries[0].click()
+            assert(order(previousView) === 'c,b', `Previous sorting must be restorable after ${mode}`)
+        }
+        return { passed: checks }
+    } finally {
+        host.remove()
+        localStorage.removeItem(stateKey)
+    }
+}

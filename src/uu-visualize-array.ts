@@ -830,7 +830,9 @@ export function visualizeArray<T extends object>(arr: T[], cfg: Partial<Visualiz
     const sortBtn = createElement(igSort, 'button', ['uu-btn', 'uu-va-sort-btn', 'btn', 'btn-outline-secondary'], fa('fa-list-ol'), {}, {
         title: 'Sort settings', ariaLabel: 'Sort settings', ariaHasPopup: 'dialog'
     })
-    const sortHint = createElement(igSort, 'span', ['uu-va-sort-hint', 'input-group-text'])
+    const sortHint = createElement(igSort, 'button', ['uu-btn', 'uu-va-sort-hint', 'input-group-text'], '', {}, {
+        type: 'button', title: 'Sort history', ariaLabel: 'Sort history', ariaHasPopup: 'menu'
+    })
     const igFiler = createElement(toolbar, 'div', ['uu-va-filter-group', 'input-group', 'flex-grow-1'])
     const filter = createElement(igFiler, 'input', ['uu-va-filter', 'form-control'], '')
     const filterHint = createElement(igFiler, 'span', ['uu-va-filter-toggle', 'input-group-text'], fa('fa-filter'))
@@ -940,6 +942,7 @@ export function visualizeArray<T extends object>(arr: T[], cfg: Partial<Visualiz
         // update sort hint
         const sortBy = state.sortBy || []
         sortHint.textContent = state.randomSort ? 'Random' : `${sortBy.map(s => `${s.prop} ${toArrow(s.order)}`).join(', ')}`
+        sortHint.disabled = (state.sortHistory?.length || 0) === 0
 
         // sort the table rows
         if (state.randomSort) {
@@ -1025,9 +1028,21 @@ export function visualizeArray<T extends object>(arr: T[], cfg: Partial<Visualiz
         gotoPage(pager.currentPage)
     }
 
+    type SortSetting = VisualizeConfig<T>['sortBy'][number]
+    type SortResult = { sortBy: SortSetting[], randomSort: boolean }
+    const sortLabel = (setting: SortSetting) => `${setting.prop} ${toArrow(setting.order)}`
+
+    function sortHistoryActions(onSelect: (result: SortResult) => void): DropdownAction[] {
+        return (state.sortHistory || []).map(history => ({
+            name: history.map(sortLabel).join(', '),
+            action: () => onSelect({
+                sortBy: history.map(setting => ({ ...setting })),
+                randomSort: false
+            })
+        }))
+    }
+
     function showSortDialog() {
-        type SortSetting = VisualizeConfig<T>['sortBy'][number]
-        type SortResult = { sortBy: SortSetting[], randomSort: boolean }
         return showDialog<SortResult>('Sort By', undefined, {
             actions: ['History', 'Random', 'OK', 'Cancel'],
             softDismissable: true,
@@ -1056,18 +1071,9 @@ export function visualizeArray<T extends object>(arr: T[], cfg: Partial<Visualiz
             const filter = createElement(toolbar, 'input', ['uu-va-sort-filter', 'form-control'], '', {}, { placeholder: 'Filter' })
             const properties = createElement(container, 'div', ['uu-va-sort-props', 'd-flex', 'overflow-auto', 'flex-wrap', 'gap-2', 'p-2'])
             const propertyButtons = new Map<string, { button: HTMLButtonElement, order: HTMLElement }>()
-            const sortLabel = (setting: SortSetting) => `${setting.prop} ${toArrow(setting.order)}`
             const historyButton = elements.buttons['History']
 
-            associateDropdownActions(historyButton, () => (state.sortHistory || []).map(history => ({
-                name: history.map(sortLabel).join(', '),
-                action: () => {
-                    finish({
-                        sortBy: history.map(setting => ({ ...setting })),
-                        randomSort: false
-                    })
-                }
-            })))
+            associateDropdownActions(historyButton, () => sortHistoryActions(finish))
 
             function updateUI() {
                 selectedItems.setStrings(sortBy.map(sortLabel))
@@ -1117,20 +1123,27 @@ export function visualizeArray<T extends object>(arr: T[], cfg: Partial<Visualiz
         })
     }
 
-    sortBtn.onclick = async () => {
-        const r = await showSortDialog()
-        if (r === undefined) return
-        state.sortBy = r.sortBy
-        state.randomSort = r.randomSort
-        if (!r.randomSort && r.sortBy.length > 0) {
-            const key = JSON.stringify(r.sortBy)
+    function applySortResult(r: SortResult) {
+        for (const sortBy of [
+            state.randomSort ? [] : (state.sortBy || []),
+            r.randomSort ? [] : r.sortBy
+        ]) {
+            if (sortBy.length === 0) continue
+            const key = JSON.stringify(sortBy)
             state.sortHistory = [
-                r.sortBy.map(setting => ({ ...setting })),
+                sortBy.map(setting => ({ ...setting })),
                 ...(state.sortHistory || []).filter(history => JSON.stringify(history) !== key)
             ].slice(0, 5)
         }
+        state.sortBy = r.sortBy
+        state.randomSort = r.randomSort
         applySort()
         pager.gotoPage(0)
+    }
+    associateDropdownActions(sortHint, () => sortHistoryActions(applySortResult))
+    sortBtn.onclick = async () => {
+        const r = await showSortDialog()
+        if (r !== undefined) applySortResult(r)
     }
     propSelectorBtn.onclick = () => selectProps()
 
