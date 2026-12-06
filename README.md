@@ -70,6 +70,9 @@ setBootstrapAutoLoad(false)
 Importing `uu.ts` itself has no browser side effects. `enableBootstrap()` and
 `enableFontAwesome()` remain available for explicit early initialization.
 
+Selection option comments inherit the button text color in normal, hover, and
+selected states.
+
 ## Editing multiple objects
 
 `editObjects(objects, options)` opens a dialog to edit one top-level property

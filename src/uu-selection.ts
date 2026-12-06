@@ -90,7 +90,7 @@ export function showSelection(title: string, options: SelectionItem[], cfg: Part
             createElement(element, 'span', ['uu-selection-value'], item.value)
             if (item.comment) {
                 createElement(element, 'span', ['uu-selection-separator'], '', { border: '1px solid #cccccc', margin: '0 5px', width: '1px', height: '80%' })
-                createElement(element, 'span', ['uu-selection-comment', 'text-muted'], item.comment)
+                createElement(element, 'span', ['uu-selection-comment'], item.comment)
             }
             itemElements[item.value] = element
             cfg.styleModifier?.(item.value, element)
