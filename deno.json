@@ -1,6 +1,6 @@
 {
   "name": "@timepp/uu",
-  "version": "1.0.44",
+  "version": "1.0.45",
   "license": "MIT",
   "tasks": {
     "test": "deno test",

@@ -7,6 +7,7 @@ import { readLocalStorage, registerDomResource, registerModule, writeLocalStorag
 export type PropertyFilterState = {
     properties: string[]
     filters: Record<string, string[]>
+    valueSorts?: Record<string, PropertyValueSort>
 }
 
 export type PropertyFilterOptions<T extends object> = {
@@ -120,7 +121,7 @@ function loadState(stateKey: string, initialProperties: string[] = []): Property
         const parsed = JSON.parse(stored)
         const filters = parsed.filters || {}
         const properties = parsed.properties || Object.keys(filters).filter(property => filters[property]?.length > 0)
-        return { properties, filters }
+        return { properties, filters, valueSorts: parsed.valueSorts || {} }
     } catch {
         return initialState
     }
@@ -194,6 +195,9 @@ export class PropertyFilter<T extends object> {
         this.state.properties = this.state.properties.filter(property => knownProperties.has(property))
         for (const property of Object.keys(this.state.filters)) {
             if (!knownProperties.has(property)) delete this.state.filters[property]
+        }
+        for (const property of Object.keys(this.state.valueSorts || {})) {
+            if (!knownProperties.has(property)) delete this.state.valueSorts?.[property]
         }
     }
 
@@ -291,7 +295,7 @@ export class PropertyFilter<T extends object> {
         property: NormalizedProperty<T>,
         values: string[],
         limit?: number,
-        sort: PropertyValueSort = 'count',
+        sort: PropertyValueSort = this.state.valueSorts?.[property.name] ?? 'count',
         onSelectionChange?: () => void,
         multiple = false,
     ) {
@@ -303,10 +307,10 @@ export class PropertyFilter<T extends object> {
         const sortedValues = this.sortPropertyValues(values, counts, sort)
         const availableValues = sortedValues.filter(value => (counts[value] || 0) > 0 || selectedValues.includes(value))
         const inlineValues = limit ? availableValues.slice(0, limit) : availableValues
-        const visibleValues = [
+        const visibleValues = this.sortPropertyValues([
             ...inlineValues,
             ...selectedValues.filter(value => !inlineValues.includes(value))
-        ]
+        ], counts, sort)
 
         const allButton = createElement(container, 'span', ['uu-pf-value', 'me-1', 'mb-1'], `All (${countItems.length})`)
         allButton.classList.toggle('uu-is-selected', selectedValues.length === 0)
@@ -329,7 +333,7 @@ export class PropertyFilter<T extends object> {
             }
         }
 
-        if (limit && availableValues.some(value => !visibleValues.includes(value))) {
+        if (limit !== undefined) {
             const moreButton = createElement(container, 'span', ['uu-pf-value', 'uu-pf-more', 'me-1', 'mb-1'], '...')
             moreButton.onclick = () => this.showAllValuesDialog(property, values)
         }
@@ -342,8 +346,8 @@ export class PropertyFilter<T extends object> {
         const countButton = createElement(toolbar, 'button', ['uu-btn', 'uu-pf-sort-count', 'btn', 'btn-sm', 'btn-outline-secondary'], 'Sort by Count')
         const valueAscButton = createElement(toolbar, 'button', ['uu-btn', 'uu-pf-sort-asc', 'btn', 'btn-sm', 'btn-outline-secondary'], 'Sort by Value (Asc)')
         const valueDescButton = createElement(toolbar, 'button', ['uu-btn', 'uu-pf-sort-desc', 'btn', 'btn-sm', 'btn-outline-secondary'], 'Sort by Value (Desc)')
-        let sort: PropertyValueSort = 'count'
         const render = (): void => {
+            const sort = this.state.valueSorts?.[property.name] ?? 'count'
             countButton.classList.toggle('active', sort === 'count')
             valueAscButton.classList.toggle('active', sort === 'value-asc')
             valueDescButton.classList.toggle('active', sort === 'value-desc')
@@ -352,18 +356,16 @@ export class PropertyFilter<T extends object> {
             valueDescButton.classList.toggle('uu-is-active', sort === 'value-desc')
             this.renderValues(valuesArea, property, values, undefined, sort, render, true)
         }
-        countButton.onclick = () => {
-            sort = 'count'
+        const setSort = (sort: PropertyValueSort) => {
+            this.state.valueSorts ||= {}
+            this.state.valueSorts[property.name] = sort
+            this.saveState()
+            this.render()
             render()
         }
-        valueAscButton.onclick = () => {
-            sort = 'value-asc'
-            render()
-        }
-        valueDescButton.onclick = () => {
-            sort = 'value-desc'
-            render()
-        }
+        countButton.onclick = () => setSort('count')
+        valueAscButton.onclick = () => setSort('value-asc')
+        valueDescButton.onclick = () => setSort('value-desc')
         render()
         showDialog(`Filter ${property.name}`, content, { actions: ['Close'] })
     }

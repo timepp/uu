@@ -214,7 +214,10 @@ const filter = new uu.PropertyFilter(parent, items, 'orders-filter', {
 
 The filter-property picker supports sorting by count (distinct values, highest
 first) or property name (ascending/descending), without changing the selected
-properties' order. The values dialog likewise supports count and value sorting.
+properties' order. Every filter row ends with `...` to open its values dialog,
+which supports count and value sorting (ascending/descending). Each property's
+sort choice is saved with the filter state and applies immediately to both the
+dialog and inline values, including which values fit within the inline limit.
 In the property picker, search, icon-only sorting, and select-all/clear actions
 are separate groups on the same toolbar, in that order. Options use the same
 outline, hover, and primary selected-button styles as the Sort dialog; the

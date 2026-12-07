@@ -51,6 +51,17 @@ export async function runPropertyFilterTests() {
         return (filter.getState().filters[property] || []).join(',')
     }
 
+    function valueOrder(root: ParentNode) {
+        return Array.from(root.querySelectorAll<HTMLElement>('.uu-pf-value:not(.uu-pf-more)'))
+            .slice(1).map(button => button.textContent?.split(' (')[0]).join(',')
+    }
+
+    function closeValuesDialog() {
+        const dialog = document.querySelector('.uu-pf-dialog')?.closest('dialog')
+        if (!dialog) throw new Error('Missing values dialog')
+        click(dialog, '.uu-dialog-action')
+    }
+
     try {
         localStorage.setItem(stateKey, JSON.stringify({ properties: ['group', 'kind'], filters: {} }))
         let filter = create()
@@ -112,6 +123,41 @@ export async function runPropertyFilterTests() {
         choose(dialog, 'a', true)
         filter = create()
         assert(selected(filter) === 'b,a', 'Dialog selections are persisted')
+        closeValuesDialog()
+
+        filter.reset()
+        assert(Array.from(host.querySelectorAll('.uu-pf-row')).every(row =>
+            row.querySelector('.uu-pf-values')?.lastElementChild?.classList.contains('uu-pf-more')),
+            'Every row ends with more even when all values fit inline')
+        click(row('group'), '.uu-pf-more')
+        const sortDialog = document.querySelector<HTMLElement>('.uu-pf-dialog')
+        if (!sortDialog) throw new Error('Missing sorting dialog')
+        const sortChanges = changes
+        click(sortDialog, '.uu-pf-sort-desc')
+        assert(valueOrder(sortDialog) === 'c,b,a' && valueOrder(row('group')) === 'c,b,a',
+            'Descending sort updates dialog and inline values immediately')
+        assert(valueOrder(row('kind')) === 'x,y', 'Sorting one property preserves other property ordering')
+        assert(changes === sortChanges, 'Sorting leaves filter results unchanged without emitting onChange')
+        closeValuesDialog()
+        click(row('group'), '.uu-pf-more')
+        assert(document.querySelector('.uu-pf-sort-desc')?.classList.contains('active') === true,
+            'Reopening the dialog restores its active sort')
+        closeValuesDialog()
+        filter = create(stateKey, 1)
+        assert(valueOrder(row('group')) === 'c', 'Recreated filters restore sorting before applying the inline limit')
+        click(row('group'), '.uu-pf-more')
+        const limitedDialog = document.querySelector<HTMLElement>('.uu-pf-dialog')
+        if (!limitedDialog) throw new Error('Missing limited sorting dialog')
+        assert(valueOrder(limitedDialog) === 'c,b,a', 'Persisted sorting also restores in the dialog')
+        choose(limitedDialog, 'c')
+        click(limitedDialog, '.uu-pf-sort-asc')
+        assert(valueOrder(row('group')) === 'a,c', 'Selected overflow values follow the chosen sort')
+        choose(limitedDialog, 'All')
+        filter.setItems([{ group: 'c', kind: 'x' }, ...items])
+        click(limitedDialog, '.uu-pf-sort-count')
+        assert(valueOrder(row('group')) === 'c', 'Count sorting uses current counts inline')
+        assert(valueOrder(limitedDialog) === 'c,a,b', 'Count sorting uses current counts in the dialog')
+        closeValuesDialog()
 
         localStorage.setItem(stateKey, JSON.stringify({ properties: ['group'], filters: {}, singleSelect: { removed: true } }))
         filter = create()
