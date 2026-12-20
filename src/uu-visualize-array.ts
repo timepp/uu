@@ -1052,7 +1052,7 @@ export function visualizeArray<T extends object>(arr: T[], cfg: Partial<Visualiz
             let randomSort = state.randomSort
             const container = createElement(elements.contentArea, 'div', ['uu-va-sort-dialog', 'd-flex', 'flex-column'])
             const statusBar = createElement(container, 'div', ['uu-va-sort-status', 'form-control', 'd-flex', 'align-items-center'])
-            createElement(statusBar, 'span', ['me-2', 'text-primary'], 'Sort:')
+            createElement(statusBar, 'span', ['me-2', 'text-primary'], 'Sort:', { flexShrink: '0' })
             const selectedItems = new DraggableSortedContainer(statusBar, {
                 emptyText: '(none)',
                 showOrder: true,

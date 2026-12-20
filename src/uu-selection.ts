@@ -52,7 +52,6 @@ export function showSelection(title: string, options: SelectionItem[], cfg: Part
             onChange: newSelection => onSelectionChange(selection, newSelection)
         })
         selectedItems.root.classList.add('uu-selection-selected')
-        selectedItems.root.style.minWidth = '0'
         const alert = createElement(container, 'div', ['uu-selection-alert', 'alert', 'alert-danger', 'd-none'])
         if (cfg.pickAndClose) cfg.singleSelect = true
         toolbar.classList.toggle('d-none', !(cfg.showToolbar ?? true))

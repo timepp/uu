@@ -1,6 +1,48 @@
 import { showDialog, type DialogElements, type DialogOptions } from '../src/uu-dialog.ts'
 import { createCodeMirrorJsonViewer, showJsonResult } from '../src/uu-json.ts'
 import { loadCodeMirrorModules } from '../src/uu-dependencies.ts'
+import { ProgressDialog } from '../src/uu-progress.ts'
+import { getUURuntimeState } from '../src/uu-runtime-state.ts'
+
+export async function runProgressTests() {
+    const progress = new ProgressDialog()
+    let checks = 0
+    function assert(condition: boolean, name: string) {
+        if (!condition) throw new Error(name)
+        checks++
+    }
+    function registered() {
+        return Object.values(getUURuntimeState().dom).some(resource => resource.element === progress.dialog)
+    }
+    try {
+        assert(!progress.dialog.isConnected, 'Progress dialogs open lazily')
+        progress.show('<b>first</b>\n')
+        progress.show('second\n')
+        assert(progress.message.textContent === '<b>first</b>\nsecond\n' && !progress.message.querySelector('b'), 'Progress logs append as plain text')
+        assert(progress.dialog.open && registered(), 'Showing progress opens and registers the dialog')
+        progress.setMessage('Current status')
+        assert(progress.message.textContent === 'Current status', 'Status replacement clears earlier messages')
+        let closed = 0
+        progress.showCloseButton(() => { closed++ })
+        progress.showCloseButton(() => { closed++ })
+        assert(progress.content.querySelectorAll('.uu-progress-close').length === 1, 'Repeated completion uses one close button')
+        const button = progress.content.querySelector<HTMLButtonElement>('.uu-progress-close')
+        if (!button) throw new Error('Missing progress close button')
+        button.click()
+        assert(closed === 1 && !progress.dialog.isConnected && !registered(), 'Close invokes the callback and releases the dialog')
+        progress.close()
+        progress.show(' reopened')
+        assert(progress.dialog.open && registered(), 'A closed progress dialog can reopen')
+        await new Promise<void>(resolve => setTimeout(resolve, 0))
+        assert(progress.dialog.isConnected, 'A queued close event preserves a reopened dialog')
+        progress.dialog.close()
+        await new Promise<void>(resolve => setTimeout(resolve, 0))
+        assert(!progress.dialog.isConnected && !registered(), 'Native closing also removes and unregisters progress')
+        return { checks }
+    } finally {
+        progress.close()
+    }
+}
 
 export async function runDialogTests() {
     let checks = 0

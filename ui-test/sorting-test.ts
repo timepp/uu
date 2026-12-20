@@ -1,4 +1,62 @@
 import { visualizeArray, type VisualizeConfig } from '../src/uu-visualize-array.ts'
+import { DraggableSortedContainer } from '../src/uu-dnd.ts'
+import { showSelection } from '../src/uu-selection.ts'
+
+export async function runSortedLayoutTests() {
+    const host = document.createElement('div')
+    document.body.appendChild(host)
+    let checks = 0
+    let dialog: HTMLDialogElement | undefined
+    function assert(condition: boolean, name: string) {
+        if (!condition) throw new Error(name)
+        checks++
+    }
+    function required<E extends HTMLElement>(root: ParentNode, selector: string): E {
+        const element = root.querySelector<E>(selector)
+        if (!element) throw new Error(`Missing ${selector}`)
+        return element
+    }
+    function checkStatus(status: HTMLElement, selected: HTMLElement, name: string) {
+        const bounds = status.getBoundingClientRect()
+        const selectedBounds = selected.getBoundingClientRect()
+        const padding = parseFloat(getComputedStyle(status).paddingRight)
+        assert(Math.abs(selectedBounds.right - (bounds.right - padding - status.clientLeft)) <= 1, `${name}: selected items fill the remaining row width`)
+        assert(selected.scrollWidth <= selected.clientWidth, `${name}: two short fields have no horizontal overflow`)
+    }
+    try {
+        const view = visualizeArray([{ fileSize: 1, artist: 'a' }], {
+            sortBy: [{ prop: 'fileSize', order: 'desc' }, { prop: 'artist', order: 'asc' }]
+        })
+        host.appendChild(view)
+        required(view, '.uu-va-sort-btn').click()
+        dialog = required(document, 'dialog:has(.uu-va-sort-dialog)')
+        await new Promise(requestAnimationFrame)
+        checkStatus(required(dialog, '.uu-va-sort-status'), required(dialog, '.uu-va-sort-selected'), 'Sort dialog')
+        required(dialog, '.uu-dialog-close').click()
+        const result = showSelection('Selected items', ['fileSize', 'artist'], { initialSelection: ['fileSize', 'artist'] })
+        dialog = required(document, 'dialog:has(.uu-selection)')
+        await new Promise(requestAnimationFrame)
+        checkStatus(required(dialog, '.uu-selection-status'), required(dialog, '.uu-selection-selected'), 'Selection dialog')
+        required(dialog, '.uu-dialog-close').click()
+        await result
+        dialog = undefined
+
+        const status = document.createElement('div')
+        status.className = 'd-flex'
+        status.style.width = '200px'
+        host.appendChild(status)
+        const selected = new DraggableSortedContainer(status)
+        selected.setStrings(Array.from({ length: 10 }, (_, index) => `Long selected field ${index}`))
+        await new Promise(requestAnimationFrame)
+        assert(selected.root.clientWidth === 200 && selected.root.scrollWidth > 200, 'Many fields scroll inside the available width')
+        const chip = required(selected.root, '.uu-dnd-item')
+        assert(chip.scrollWidth <= chip.clientWidth, 'Overflow preserves complete chip labels')
+        return { checks }
+    } finally {
+        dialog?.querySelector<HTMLButtonElement>('.uu-dialog-close')?.click()
+        host.remove()
+    }
+}
 
 export function runSortingTests() {
     const items = [
@@ -191,6 +249,7 @@ export async function runSortHistoryTests() {
         host.appendChild(view)
         return view
     }
+
     function required<E extends HTMLElement>(root: ParentNode, selector: string): E {
         const element = root.querySelector<E>(selector)
         if (!element) throw new Error(`Missing ${selector}`)

@@ -2,7 +2,7 @@ import { createElement } from './uu-dom.ts'
 import { registerDomResource, registerModule, unregisterDomResource } from './uu-runtime-state.ts'
 import type { MaybePromise } from './tu.ts'
 
-function ensureDialogStyles() {
+export function ensureDialogStyles() {
     const styleId = 'uu-common-styles'
     const existing = document.getElementById(styleId)
     if (existing) {

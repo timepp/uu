@@ -17,7 +17,9 @@ export class DraggableSortedContainer {
     private activeDropGap: HTMLElement | null = null
 
     constructor(parent: Element | null, private cfg: Partial<DraggableSortedContainerOption> = {}) {
-        this.root = createElement(parent, 'div', ['uu-dnd', 'd-flex'], '', { whiteSpace: 'nowrap', overflow: 'auto', textOverflow: 'ellipsis' })
+        this.root = createElement(parent, 'div', ['uu-dnd', 'd-flex'], '', {
+            flex: '1', minWidth: '0', whiteSpace: 'nowrap', overflow: 'auto', textOverflow: 'ellipsis'
+        })
     }
 
     setStrings(items: string[]) {
@@ -140,7 +142,7 @@ export class DraggableSortedContainer {
         this.createDropGap(0)
         for (const [index, item] of this.items.entries()) {
             const chip = createElement(this.root, 'span', ['uu-dnd-item', 'px-1', 'rounded', 'd-inline-flex', 'align-items-center'], '', {
-                border: '1px solid #cccccc', backgroundColor: '#f8f9fa', userSelect: 'none'
+                border: '1px solid #cccccc', backgroundColor: '#f8f9fa', userSelect: 'none', flexShrink: '0'
             })
             this.itemElements.push(chip)
             createElement(chip, 'span', ['uu-dnd-label', 'me-1'], this.cfg.showOrder ? `${index + 1}: ${item}` : item)

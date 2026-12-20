@@ -1,6 +1,38 @@
 import { createElement } from './uu-dom.ts'
 import { prompt } from './uu-input.ts'
 
+export function enablePagerKeyboardNavigation(container: HTMLElement): () => void {
+    const document = container.ownerDocument
+    const onKeyDown = (event: KeyboardEvent) => {
+        if (
+            event.defaultPrevented || event.isComposing || event.keyCode === 229 ||
+            event.ctrlKey || event.altKey || event.metaKey ||
+            (event.key !== '=' && event.key !== '-') || !container.isConnected ||
+            document.querySelector('dialog[open]')
+        ) return
+
+        const target = event.target
+        if (target instanceof HTMLElement && (
+            target.isContentEditable || target.closest('input, textarea, select, [role="textbox"], [role="combobox"]')
+        )) return
+
+        const view = target instanceof Element ? target.closest('.uu-va') : null
+        if (view && !container.contains(view)) return
+        const scope = view || container
+        const pagers = Array.from(scope.querySelectorAll<HTMLElement>('.uu-pager'))
+            .filter(pager => pager.getClientRects().length > 0 && getComputedStyle(pager).visibility !== 'hidden')
+        if (pagers.length !== 1) return
+        const selector = event.key === '=' ? '.uu-pager-next' : '.uu-pager-prev'
+        const button = pagers[0].querySelector<HTMLButtonElement>(selector)
+        if (!button || button.disabled) return
+
+        event.preventDefault()
+        button.click()
+    }
+    document.addEventListener('keydown', onKeyDown)
+    return () => document.removeEventListener('keydown', onKeyDown)
+}
+
 export class Pager {
     toolbar: HTMLElement
     privBtn: HTMLButtonElement

@@ -73,6 +73,79 @@ Importing `uu.ts` itself has no browser side effects. `enableBootstrap()` and
 Selection option comments inherit the button text color in normal, hover, and
 selected states.
 
+## Suggestion and token inputs
+
+`createSuggestionEditControl(candidates, suggest, options)` completes the token
+at the cursor. The suggestion callback receives its text and available candidates.
+The default separator is `;`, and already selected values are excluded.
+Use `getContext(text, cursor)` to return `{ start, end, text }` for expression
+completion, `excludeSelected: false` to retain selected candidates, and
+`allowCreate: true` to offer a new value. Pass `input` to enhance an existing input.
+
+```typescript
+const suggest = (text: string, candidates: string[]) =>
+    candidates.filter(value => value.toLowerCase().includes(text.toLowerCase()))
+const control = uu.createSuggestionEditControl(['alpha', 'beta'], suggest)
+document.body.append(control.element)
+```
+
+Arrow keys navigate suggestions; Enter or Tab accepts one, and Escape closes the
+popup. IME composition retains input-method key handling. Accepting a suggestion
+emits `input`, followed by `suggestion-selected` with `detail.trigger` equal to
+`Enter`, `Tab`, or `mouse`. Consumers can use the trigger to distinguish selection
+from submitting a form. Popup position follows scrolling and resizing.
+
+`createTokenEditControl(candidates, suggest, label)` adds removable tokens and
+creation of new values. `setValues(values)` trims and deduplicates values while
+preserving order; `getValues()` includes pending input. Enter commits a value.
+With an empty input, the first Backspace selects the last token and the second
+removes it. Token styles initialize automatically and use `uu-token-edit-*` hooks.
+
+Both controls expose `element`, `input`, and `dispose()`. Call `dispose()` before
+removing a control to release listeners; suggestion controls also restore the
+original accessibility and autocomplete attributes of an enhanced input.
+
+## Updating progress
+
+`ProgressDialog` opens on the first message and supports streaming logs or a
+single changing status. Its message is plain text and scrolls independently of
+the completion button.
+
+```typescript
+const progress = new uu.ProgressDialog({ style: { width: '60vw', height: '50vh' } })
+progress.show('Starting...\n')
+progress.show('Reading files...\n')
+progress.setMessage('Finished')
+progress.showCloseButton(() => console.log('Closed'))
+```
+
+Use `close()` for automatic completion, or `showCloseButton(onClose)` to leave
+the result visible until dismissed. The optional callback can be asynchronous.
+`dialog`, `content`, and `message` expose elements for custom content such as a
+native progress bar. Closing removes the dialog and releases its runtime resource;
+later messages reopen it. `withUI()` retains its task-oriented loading and error
+handling.
+
+## Pager keyboard navigation
+
+Enable shortcuts for an explicit container:
+
+```typescript
+const disableShortcuts = uu.enablePagerKeyboardNavigation(container)
+// Call disableShortcuts() when removing the container.
+```
+
+`=` advances and `-` goes back. A single visible pager in the container can be
+controlled from anywhere on the page. With multiple pagers, keys originating
+inside a `uu-va` view affect that view's pager; ambiguous targets retain normal
+key handling. Editable fields, IME composition, modified keys, disabled page
+buttons, and open dialogs retain their own handling. Enable once per container
+and dispose the listener when that container is removed.
+
+Selected items in sorting and selection dialogs use the remaining status-row
+width. Their labels retain their full width and scroll horizontally as a group
+when necessary.
+
 ## Editing multiple objects
 
 `editObjects(objects, options)` opens a dialog to edit one top-level property
@@ -137,6 +210,14 @@ sorting and formatting, charts, pagination, table/tile/wall views, selection,
 comparison, JSON export, and incremental loading. The demo initially loads
 24 products, provides an interaction guide, and has its own resettable saved
 settings.
+
+The page also includes **Input suggestions and tags** for cursor-based and
+expression completion, input enhancement and disposal, IME handling, and token
+normalization; **Updating progress** for scrollable logs, status replacement,
+custom progress content, automatic closing, and reopening; **Pager keyboard
+navigation** for single/multiple visible pagers and shortcut exclusions; and
+**Sorting and selection layout** for narrow status rows and horizontally
+scrollable selected fields.
 
 Select products in the showcase and choose **edit** from the options menu to
 try batch editing. Confirmed edits update the displayed data and survive view

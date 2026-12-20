@@ -93,6 +93,7 @@ function createShowcase() {
         'Select items with checkboxes or Ctrl-click. The options menu offers edit, comparison, selection summaries, and JSON export. Edits last until page reload. Hover and press F to open it; use Sort for random ordering.',
         'Select description to try folded text, currency to see a uniform field, and ["shipping.region"] to contrast a literal dotted key with shipping.region.',
         'Use + to load six more items at a time. Recreate the view or reload the page to restore saved settings; Reset affects only this demo.',
+        'Use = and - to advance or go back a page. With multiple visible pagers, focus a button inside the desired view first. Shortcuts pause while editing inputs or while a dialog is open.',
     ]) uu.createElement(guide, 'li', [], text)
 
     const statusColors: Record<DemoItem['status'], string> = {
@@ -204,6 +205,153 @@ function createShowcase() {
     return root
 }
 
+function createInputControlsExample() {
+    const root = uu.createElement(null, 'div')
+    const candidates = ['alpha', 'alpine', 'beta', 'gamma']
+    const suggest: uu.SuggestionFunction = (text, available) =>
+        available.filter(value => value.toLowerCase().includes(text.toLowerCase()))
+    uu.createElement(root, 'p', [], 'Type beta;al;gamma, place the cursor in al, navigate with arrow keys, and accept with Enter, Tab, or a mouse click. Only that token changes; selected values are excluded. Try IME input and Escape, then scroll or resize with the popup open.')
+    const suggestions = uu.createSuggestionEditControl(candidates, suggest)
+    suggestions.input.placeholder = 'Suggestions; separated; by semicolons'
+    suggestions.input.setAttribute('aria-label', 'Semicolon-separated suggestions')
+    root.appendChild(suggestions.element)
+    const selected = uu.createElement(root, 'p', ['text-muted', 'mt-2'])
+    suggestions.input.addEventListener('suggestion-selected', event => {
+        selected.textContent = `Accepted with ${(event as CustomEvent<{ trigger: string }>).detail.trigger}: ${suggestions.input.value}`
+    })
+    uu.createElement(root, 'p', ['mt-3'], 'Complete an expression such as item.na. This enhances an existing input and replaces the property at the cursor. Disable and re-enable completion to inspect restored input attributes.')
+    const expression = uu.createElement(root, 'input', ['form-control'], '', {}, {
+        value: 'item.na', role: 'searchbox', autocomplete: 'on', ariaLabel: 'Expression completion',
+    })
+    const attributes = uu.createElement(root, 'p', ['text-muted', 'mt-2'])
+    let enhanced: uu.SuggestionEditControl | undefined
+    function toggleCompletion() {
+        if (enhanced) {
+            enhanced.dispose()
+            enhanced = undefined
+        } else {
+            enhanced = uu.createSuggestionEditControl(['name', 'category', 'price', 'rating'], suggest, {
+                input: expression,
+                excludeSelected: false,
+                getContext: (text, cursor) => {
+                    const start = text.lastIndexOf('.', cursor - 1) + 1
+                    const suffix = text.slice(cursor).match(/^\w*/)?.[0] || ''
+                    return { start, end: cursor + suffix.length, text: text.slice(start, cursor) }
+                },
+            })
+        }
+        toggle.textContent = enhanced ? 'Disable completion (dispose)' : 'Enable completion'
+        attributes.textContent = `role=${expression.getAttribute('role')}; autocomplete=${expression.autocomplete}`
+    }
+    const toggle = uu.createButton(root, ['btn', 'btn-outline-secondary'], '', toggleCompletion)
+    toggleCompletion()
+    uu.createElement(root, 'p', [], 'Tags support new values, remove buttons, and two-step Backspace deletion.')
+    const tokens = uu.createTokenEditControl(candidates, suggest, 'Tags')
+    tokens.setValues(['beta'])
+    root.appendChild(tokens.element)
+    const values = uu.createElement(root, 'pre', ['mt-2'], JSON.stringify(tokens.getValues()))
+    tokens.input.addEventListener('input', () => { values.textContent = JSON.stringify(tokens.getValues()) })
+    uu.createButton(root, ['btn', 'btn-outline-secondary'], 'Reset tags (trim and deduplicate)', () => {
+        tokens.setValues([' beta ', '', 'alpha', 'beta'])
+    })
+    return root
+}
+
+function createProgressExample() {
+    const root = uu.createElement(null, 'div')
+    uu.createElement(root, 'p', [], 'Append a scrollable plain-text log, replace the status, or close automatically. The native progress bar is custom content; the completion button stays visible. Escape dismisses a running dialog.')
+    const feedback = uu.createElement(root, 'p', ['text-muted'], 'Choose a progress mode.')
+    let completed: uu.ProgressDialog | undefined
+    for (const mode of ['Append log', 'Replace status', 'Close automatically']) {
+        uu.createButton(root, ['btn', 'btn-outline-secondary', 'me-2'], mode, async () => {
+            const progress = new uu.ProgressDialog({ style: { width: '60vw', height: '40vh' } })
+            const meter = uu.createElement(progress.content, 'progress', [], '', { width: '100%', flexShrink: '0' }, { max: 3, value: 0 })
+            progress.show('Starting...\n')
+            for (let step = 1; step <= 3; step++) {
+                await new Promise(resolve => setTimeout(resolve, 500))
+                if (!progress.dialog.open) {
+                    feedback.textContent = 'Progress dismissed before completion.'
+                    return
+                }
+                meter.value = step
+                const message = `Completed step ${step} of 3\n`
+                if (mode === 'Append log') {
+                    progress.show(Array.from({ length: 20 }, (_, line) =>
+                        `Step ${step}, line ${line + 1}: <plain text> ${'long log entry '.repeat(12)}\n`).join('') + message)
+                }
+                else progress.setMessage(message)
+            }
+            if (mode === 'Close automatically') {
+                progress.close()
+                feedback.textContent = 'Completed and closed automatically.'
+            } else {
+                completed = progress
+                progress.showCloseButton(() => { feedback.textContent = 'Completion callback ran. Reopen the result to reuse the dialog.' })
+                feedback.textContent = 'Completed; close the result when ready.'
+            }
+        })
+    }
+    uu.createButton(root, ['btn', 'btn-outline-secondary'], 'Reopen completed result', () => {
+        if (!completed) {
+            feedback.textContent = 'Complete an append-log or replace-status run first.'
+            return
+        }
+        completed.showCloseButton(() => { feedback.textContent = 'Reopened result closed.' })
+        completed.show('\nReopened the same dialog.\n')
+    })
+    return root
+}
+
+function createPagerKeyboardExample() {
+    const root = uu.createElement(null, 'div')
+    uu.createElement(root, 'p', [], 'Use = / - to page. With one visible pager on the page, shortcuts work anywhere outside an editor. Show the second view or expand the showcase to try multiple pagers: focus a toolbar button in the desired view. Open dialogs, IME input, and Ctrl/Alt/Meta combinations suspend shortcuts; first/last page buttons enforce boundaries.')
+    uu.createElement(root, 'input', ['form-control', 'mb-2'], '', {}, {
+        placeholder: 'Type = and - here; pages stay unchanged', ariaLabel: 'Pager shortcut exclusion',
+    })
+    const views = uu.createElement(root, 'div', ['d-flex', 'flex-wrap', 'gap-2'])
+    const data = Array.from({ length: 12 }, (_, index) => ({ id: index + 1, name: `Keyboard item ${index + 1}` }))
+    const first = uu.visualizeArray(data, { pageSize: 3, renderStyles: ['table'] })
+    const second = uu.visualizeArray(data, { pageSize: 4, renderStyles: ['table'] })
+    views.append(first, second)
+    second.hidden = true
+    uu.createButton(root, ['btn', 'btn-outline-secondary', 'mt-2'], 'Show / hide second pager', () => {
+        second.hidden = !second.hidden
+    })
+    uu.createButton(root, ['btn', 'btn-outline-secondary', 'mt-2', 'ms-2'], 'Open dialog (pause shortcuts)', () => {
+        void uu.showDialog('Pager shortcuts paused', 'Press = or -; close this dialog to resume.', { actions: ['Close'] })
+    })
+    return root
+}
+
+function createSelectedLayoutExample() {
+    const root = uu.createElement(null, 'div')
+    const fields = ['fileSize', 'artist', ...Array.from({ length: 8 }, (_, index) => `Long selected field ${index + 1}`)]
+    const feedback = uu.createElement(root, 'p', ['text-muted'], 'Two short fields fill the status row; many long fields scroll horizontally with complete labels. Drag chips to reorder or use their remove buttons.')
+    for (const count of [2, fields.length]) {
+        uu.createButton(root, ['btn', 'btn-outline-secondary', 'me-2'], `Select ${count} fields`, async () => {
+            const selection = await uu.showSelection('Selected field layout', fields, {
+                initialSelection: fields.slice(0, count), showOrder: true,
+                dlgStyle: { width: '420px' },
+            })
+            feedback.textContent = selection === undefined ? 'Selection cancelled.' : `Selected: ${selection.join(', ') || '(none)'}`
+        })
+    }
+    uu.createElement(root, 'p', ['mt-2'], 'Open Sort in the narrow table below. Select more fields and scroll the status row; the Sort label stays visible.')
+    const view = uu.visualizeArray([Object.fromEntries(fields.map((field, index) => [field, index]))], {
+        renderStyles: ['table'],
+        tableRenderOption: { props: fields.slice(0, 2) },
+        sortBy: fields.map((prop, index) => ({ prop, order: index % 2 ? 'asc' : 'desc' })),
+    })
+    view.style.maxWidth = '420px'
+    root.appendChild(view)
+    return root
+}
+
+uu.enablePagerKeyboardNavigation(document.body)
+uu.createFoldableArea(document.body, 'Input suggestions and tags', createInputControlsExample(), false)
+uu.createFoldableArea(document.body, 'Updating progress', createProgressExample, false)
+uu.createFoldableArea(document.body, 'Pager keyboard navigation', createPagerKeyboardExample)
+uu.createFoldableArea(document.body, 'Sorting and selection layout', createSelectedLayoutExample, false)
 uu.createFoldableArea(document.body, 'UU Feature Showcase', createShowcase, false)
 uu.createFoldableArea(document.body, 'Load More Table', createLoadMoreTable())
 uu.createFoldableArea(document.body, 'Window Table', createWindowTable())
