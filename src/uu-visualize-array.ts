@@ -16,7 +16,7 @@ import { Pager } from './uu-pager.ts'
 import { prompt } from './uu-input.ts'
 import { showSelection } from './uu-selection.ts'
 import { PropertyFilter } from './uu-propfilter.ts'
-import { createSuggestionEditControl } from './uu-suggestion-edit.ts'
+import { createExpressionEditControl } from './uu-suggestion-edit.ts'
 import { DraggableSortedContainer } from './uu-dnd.ts'
 import { withUI } from './uu-progress.ts'
 import { registerDomResource } from './uu-runtime-state.ts'
@@ -880,66 +880,14 @@ export function visualizeArray<T extends object>(arr: T[], cfg: Partial<Visualiz
         flex: '1 1 auto', width: '1%', minWidth: '0',
         borderTopRightRadius: '0', borderBottomRightRadius: '0'
     }, { spellcheck: false })
-    const filterCandidates: string[] = []
-    const filterSuggestions = new Map<string, { name: string, label: string }>()
-    const propertyAccess = (name: string) => /^[$_\p{ID_Start}][$\u200c\u200d\p{ID_Continue}]*$/u.test(name)
-        ? `.${name}` : `[${JSON.stringify(name)}]`
-    function addFilterFunctions(namespace: 'item' | 'util', functions: ReadonlyMap<string, { label: string }>) {
-        for (const [name, { label }] of functions) {
-            const expression = `${namespace}${propertyAccess(name)}(`
-            filterCandidates.push(expression)
-            filterSuggestions.set(expression, { name, label })
-        }
-    }
-    function updateFilterCandidates() {
-        filterCandidates.length = 0
-        filterSuggestions.clear()
-        addFilterFunctions('item', filterItemMethods)
-        for (const prop of tu.dataProperties(arr, cfg.flattenNestedObjects)) {
-            const segments = cfg.flattenNestedObjects ? prop.match(/\["(?:\\.|[^"\\])*"\]|[^.[\]]+/g) || [] : [prop]
-            const expression = 'item' + segments.map(segment => {
-                if (cfg.flattenNestedObjects && segment.startsWith('[')) return segment
-                return propertyAccess(segment)
-            }).join('')
-            filterCandidates.push(expression)
-            filterSuggestions.set(expression, { name: prop, label: prop })
-        }
-        addFilterFunctions('util', filterUtilityFunctions)
-    }
-    updateFilterCandidates()
-    createSuggestionEditControl(filterCandidates, (context, candidates) => {
-        const dot = context.indexOf('.')
-        const namespace = context.slice(0, dot)
-        const query = context.slice(dot + 1).toLowerCase()
-        return candidates.filter(candidate =>
-            (candidate.startsWith(`${namespace}.`) || candidate.startsWith(`${namespace}[`))
-            && filterSuggestions.get(candidate)!.name.toLowerCase().includes(query))
-    }, {
-        input: filter,
-        excludeSelected: false,
-        getContext: (text, cursor, suggestion) => {
-            const match = /(?<![$\p{ID_Continue}.])(item|util)\.([$\p{ID_Continue}.]*)$/u.exec(text.slice(0, cursor))
-            if (!match) return undefined
-            const suffix = text.slice(cursor).match(/^[$\p{ID_Continue}.]*/u)![0]
-            let end = cursor + suffix.length
-            if (suggestion?.endsWith('(')) end += text.slice(end).match(/^\s*\(/)?.[0].length ?? 0
-            return { start: match.index, end, text: match[0] }
-        },
-        renderSuggestion: suggestion => {
-            const isMethod = suggestion.endsWith('(')
-            const row = createElement(null, 'div', ['d-flex', 'align-items-center'], '', { gap: '6px' })
-            const icon = fa(isMethod ? 'fa-cube' : 'fa-wrench')
-            icon.classList.add(isMethod ? 'uu-va-filter-method-icon' : 'uu-va-filter-property-icon')
-            icon.style.color = isMethod ? '#9b59b6' : '#3879b5'
-            icon.style.width = '16px'
-            icon.style.flexShrink = '0'
-            icon.style.textAlign = 'center'
-            icon.setAttribute('aria-hidden', 'true')
-            row.appendChild(icon)
-            createElement(row, 'span', [], filterSuggestions.get(suggestion)!.label, { minWidth: '0', overflowWrap: 'anywhere' })
-            return row
-        }
+    let expressionProperties = tu.dataProperties(arr, cfg.flattenNestedObjects)
+    const getExpressionSuggestions = () => ({
+        properties: expressionProperties,
+        flattenNestedObjects: cfg.flattenNestedObjects,
+        itemMethods: filterItemMethods,
+        utilities: filterUtilityFunctions,
     })
+    createExpressionEditControl(filter, getExpressionSuggestions)
     const filterHint = createElement(igFiler, 'span', ['uu-va-filter-toggle', 'input-group-text'], fa('fa-filter'))
     const counts = createElement(igFiler, 'span', ['uu-va-count', 'input-group-text'], '20 / 100')
     const pagerPlaceholder = createElement(toolbar, 'div', ['uu-va-pager'])
@@ -956,6 +904,9 @@ export function visualizeArray<T extends object>(arr: T[], cfg: Partial<Visualiz
     const propertyFilter = new PropertyFilter<T>(propertyFilterArea, allData.map(v => v.item), cfg.stateKey ? `${cfg.stateKey}:property-filter` : '', {
         initialProperties: cfg.initialFilterProps,
         flattenNestedObjects: cfg.flattenNestedObjects,
+        expressionUtils: filterUtils,
+        getExpressionItem: getFilterItem,
+        expressionSuggestions: getExpressionSuggestions,
         onChange: () => {
             applyPropertyFilter()
             applySort()
@@ -1364,7 +1315,7 @@ export function visualizeArray<T extends object>(arr: T[], cfg: Partial<Visualiz
                     allData.length = 0
                     arr.forEach((item, index) => allData.push({ item, index }));
                     ({ allPropsWithRaw, meaningfulPropsWithRaw } = calculateProps());
-                    updateFilterCandidates()
+                    expressionProperties = tu.dataProperties(arr, cfg.flattenNestedObjects)
                     applyFilterAndSort()
                 } else {
                     loadMoreBtn.disabled = true

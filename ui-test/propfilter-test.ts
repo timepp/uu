@@ -189,118 +189,210 @@ export async function runPropertyFilterTests() {
         assert(filter.getState().properties.join(',') === 'kind' && filter.getFilteredItems().length === 1, 'Saved properties and values override initial recommendations')
 
         host.replaceChildren()
-        const sortableFilter = new PropertyFilter(host, [
+        localStorage.removeItem(stateKey)
+        const sortableItems = [
             { zebra: 'z', beta: 'b', alpha: 'a', alpine: 'a' },
             { zebra: 'y', beta: 'b', alpha: 'b', alpine: 'a' },
             { zebra: 'x', beta: 'b', alpha: 'a', alpine: 'a' },
-        ], '', { initialProperties: ['beta', 'zebra'] })
+        ]
+        let sortableFilter = new PropertyFilter(host, sortableItems, stateKey, { initialProperties: ['beta', 'zebra'] })
         click(row('beta'), '.uu-pf-name')
-        const propertyDialog = document.querySelector<HTMLElement>('.uu-selection')?.closest('dialog')
-        if (!propertyDialog) throw new Error('Missing property selection dialog')
-        const sortButtons = Array.from(propertyDialog.querySelectorAll<HTMLButtonElement>('.uu-selection-sort-option'))
-        const propertyOrder = () => Array.from(propertyDialog.querySelectorAll('.uu-selection-item .uu-selection-value'))
-            .map(element => element.textContent).join(',')
-        const selectionOrder = () => Array.from(propertyDialog.querySelectorAll('.uu-selection-item.uu-is-selected .uu-selection-value'))
-            .map(element => element.textContent).sort().join(',')
-        assert(sortButtons.length === 3, 'Property picker offers count and both name sorts')
-        assert(sortButtons.every(button => button.querySelector('.uu-icon.fa')
-            && button.textContent === '' && button.title === button.getAttribute('aria-label')), 'Sort buttons use labeled Font Awesome icons')
-        const selectionToolbar = propertyDialog.querySelector('.uu-selection-toolbar')
-        if (!selectionToolbar) throw new Error('Missing selection toolbar')
-        assert(Array.from(selectionToolbar.children).map(element => element.classList[0]).join(',')
-            === 'uu-selection-filter-group,uu-selection-sort,uu-selection-actions', 'Toolbar separates filter, sorting and selection actions in order')
-        const searchInput = propertyDialog.querySelector('.uu-selection-filter')
-        if (!searchInput) throw new Error('Missing property filter input')
-        const searchBounds = searchInput.getBoundingClientRect()
-        assert(sortButtons.every(button => {
-            const bounds = button.getBoundingClientRect()
-            return bounds.top < searchBounds.bottom && bounds.bottom > searchBounds.top
-        }), 'Sort buttons share the filter row')
-        const statusBar = propertyDialog.querySelector<HTMLElement>('.uu-selection-status')
-        const selectedArea = propertyDialog.querySelector<HTMLElement>('.uu-selection-selected')
-        const selectedLabel = propertyDialog.querySelector('.uu-selection-status-label')
-        const optionsArea = propertyDialog.querySelector('.uu-selection-items')
-        if (!statusBar || !selectedArea || !selectedLabel || !optionsArea) throw new Error('Missing property selection layout')
-        assert(getComputedStyle(statusBar).backgroundColor === 'rgb(255, 255, 224)', 'Selected-properties area has a pale yellow background')
-        assert(Array.from(propertyDialog.querySelectorAll('.uu-selection-item')).every(element =>
-            element.tagName === 'BUTTON'
-            && element.classList.contains('btn-primary') === element.classList.contains('uu-is-selected')
-            && element.classList.contains('btn-outline-secondary') !== element.classList.contains('uu-is-selected')
-            && element.getAttribute('aria-pressed') === `${element.classList.contains('uu-is-selected')}`), 'Options use the Sort dialog button styles for selected and unselected states')
-        assert(statusBar.getBoundingClientRect().top >= optionsArea.getBoundingClientRect().bottom, 'Selected properties appear below all options')
-        const labelBounds = selectedLabel.getBoundingClientRect()
-        const selectedBounds = selectedArea.getBoundingClientRect()
-        assert(labelBounds.top < selectedBounds.bottom && labelBounds.bottom > selectedBounds.top
-            && labelBounds.right <= selectedBounds.left, 'Selected label and chips share a row')
-        const dragSelected = (index: number, toEnd: boolean, below: boolean) => {
-            const chips = selectedArea.querySelectorAll<HTMLElement>('.uu-dnd-item')
-            const chip = chips[index]
-            assert(getComputedStyle(chip).cursor === 'pointer', 'Draggable selected properties use pointer cursors')
-            const bounds = (toEnd ? chips[chips.length - 1] : chips[0]).getBoundingClientRect()
-            const areaBounds = selectedArea.getBoundingClientRect()
-            const position = {
-                clientX: toEnd ? bounds.right + 20 : bounds.left - 20,
-                clientY: below ? areaBounds.bottom + 300 : areaBounds.top - 300,
-                bubbles: true,
-                cancelable: true,
-                dataTransfer: new DataTransfer(),
-            }
-            chip.dispatchEvent(new DragEvent('dragstart', position))
-            const dragOver = new DragEvent('dragover', position)
-            document.dispatchEvent(dragOver)
-            assert(dragOver.defaultPrevented && !!selectedArea.querySelector('.uu-is-drop-target'), 'Dragging outside the selected row still accepts a drop')
-            document.dispatchEvent(new DragEvent('drop', position))
-            chip.dispatchEvent(new DragEvent('dragend', position))
+        function manager() {
+            const dialog = document.querySelector<HTMLElement>('.uu-pf-manager')?.closest('dialog')
+            if (!dialog) throw new Error('Missing filter manager')
+            return dialog
         }
-        dragSelected(0, true, true)
-        assert(selectedArea.textContent?.includes('1: zebra') === true, 'Dragging far below the row reorders selected properties')
-        dragSelected(1, false, false)
-        assert(selectedArea.textContent?.includes('1: beta') === true, 'Dragging far above the row reorders selected properties')
-        assert(!selectedArea.querySelector('.uu-is-drop-target'), 'Ending a drag clears drop hints')
-        assert(propertyOrder() === 'zebra,alpha,alpine,beta', 'Properties default to distinct-value count descending with name tie-breaking')
-        assert(sortButtons[0].classList.contains('uu-is-active'), 'Count sort is initially active')
-        sortButtons[1].click()
-        assert(propertyOrder() === 'alpha,alpine,beta,zebra', 'Property names sort ascending')
-        sortButtons[2].click()
-        assert(propertyOrder() === 'zebra,beta,alpine,alpha', 'Property names sort descending')
-        assert(sortButtons[2].classList.contains('active') && !sortButtons[1].classList.contains('active'), 'Only the current sort is active')
-        assert(selectionOrder() === 'beta,zebra', 'Sorting preserves selected properties')
-        const propertySearch = propertyDialog.querySelector<HTMLInputElement>('.uu-selection-filter')
-        if (!propertySearch) throw new Error('Missing property search')
-        propertySearch.value = 'al'
-        propertySearch.dispatchEvent(new Event('input'))
-        sortButtons[0].click()
-        assert(Array.from(propertyDialog.querySelectorAll<HTMLElement>('.uu-selection-item'))
-            .filter(element => getComputedStyle(element).display !== 'none')
-            .map(element => element.querySelector('.uu-selection-value')?.textContent).join(',') === 'alpha,alpine', 'Sorting preserves the active search')
-        const alphaOption = Array.from(propertyDialog.querySelectorAll<HTMLElement>('.uu-selection-item'))
-            .find(element => element.querySelector('.uu-selection-value')?.textContent === 'alpha')
-        if (!alphaOption) throw new Error('Missing alpha property')
-        alphaOption.click()
-        assert(alphaOption.classList.contains('btn-primary') && !alphaOption.classList.contains('btn-outline-secondary'), 'Selecting an option applies the Sort dialog selected style')
-        alphaOption.click()
-        assert(!alphaOption.classList.contains('btn-primary') && alphaOption.classList.contains('btn-outline-secondary'), 'Deselecting an option restores the Sort dialog outline style')
-        alphaOption.click()
-        const propertyAction = (name: string) => {
-            const button = Array.from(propertyDialog.querySelectorAll<HTMLElement>('.uu-dialog-action'))
+        function managerRow(index: number) {
+            const result = manager().querySelectorAll<HTMLElement>('.uu-pf-manager-row')[index]
+            if (!result) throw new Error(`Missing manager row ${index}`)
+            return result
+        }
+        function edit(index: number, selector: string, value: string) {
+            const input = managerRow(index).querySelector<HTMLInputElement | HTMLSelectElement>(selector)
+            if (!input) throw new Error(`Missing field: ${selector}`)
+            input.value = value
+            input.dispatchEvent(new Event('input'))
+            input.dispatchEvent(new Event('change'))
+        }
+        async function managerAction(name: string) {
+            const button = Array.from(manager().querySelectorAll<HTMLElement>('.uu-dialog-action'))
                 .find(element => element.textContent === name)
-            if (!button) throw new Error(`Missing property dialog action: ${name}`)
+            if (!button) throw new Error(`Missing manager action: ${name}`)
             button.click()
+            await new Promise<void>(resolve => setTimeout(resolve, 0))
         }
-        propertyAction('OK')
-        await new Promise<void>(resolve => setTimeout(resolve, 0))
-        assert(sortableFilter.getState().properties.join(',') === 'beta,zebra,alpha', 'Confirm preserves selection order independently of display sorting')
+        function propertyPicker() {
+            const dialog = document.querySelector('.uu-selection')?.closest('dialog')
+            if (!dialog) throw new Error('Missing property picker')
+            return dialog
+        }
+        function pickProperty(value: string) {
+            const option = Array.from(propertyPicker().querySelectorAll<HTMLElement>('.uu-selection-item'))
+                .find(option => option.querySelector('.uu-selection-value')?.textContent === value)
+            if (!option) throw new Error(`Missing property: ${value}`)
+            option.click()
+        }
+        async function pickerAction(name: string) {
+            const button = Array.from(propertyPicker().querySelectorAll<HTMLElement>('.uu-dialog-action'))
+                .find(element => element.textContent === name)
+            if (!button) throw new Error(`Missing picker action: ${name}`)
+            button.click()
+            await new Promise<void>(resolve => setTimeout(resolve, 0))
+        }
+        assert(managerRow(0).querySelector('.uu-pf-source-value')?.tagName === 'SPAN',
+            'Property sources display a clickable span')
+        click(managerRow(0), '.uu-pf-property')
+        assert(propertyPicker().querySelectorAll('.uu-selection-sort-option').length === 3,
+            'Single property picker retains count and name sorting')
+        pickProperty('alpha')
+        pickProperty('zebra')
+        assert(propertyPicker().querySelectorAll('.uu-selection-item.uu-is-selected').length === 1,
+            'Selecting a property replaces the previous selection')
+        await pickerAction('Cancel')
+        assert(managerRow(0).querySelector('.uu-pf-property')?.textContent === 'beta',
+            'Cancelling the picker preserves the draft property')
+        click(managerRow(0), '.uu-pf-property')
+        pickProperty('alpha')
+        await pickerAction('OK')
+        assert(managerRow(0).querySelector('.uu-pf-property')?.textContent === 'alpha',
+            'Confirming the picker updates the displayed property')
+        assert(managerRow(0).querySelector<HTMLInputElement>('.uu-pf-filter-name')?.value === 'alpha',
+            'An untouched name follows the selected property')
+        assert(sortableFilter.getState().definitions.beta.value === 'beta',
+            'Picking a property leaves committed filters unchanged')
+        await managerAction('Cancel')
         click(row('beta'), '.uu-pf-name')
-        const cancelDialog = document.querySelector('.uu-selection')?.closest('dialog')
-        if (!cancelDialog) throw new Error('Missing reopened property dialog')
-        click(cancelDialog, '.uu-selection-sort-option:last-child')
-        click(cancelDialog, '.uu-selection-none')
-        const cancelButton = Array.from(cancelDialog.querySelectorAll<HTMLElement>('.uu-dialog-action'))
-            .find(element => element.textContent === 'Cancel')
-        if (!cancelButton) throw new Error('Missing Cancel button')
-        cancelButton.click()
-        await new Promise<void>(resolve => setTimeout(resolve, 0))
-        assert(sortableFilter.getState().properties.join(',') === 'beta,zebra,alpha', 'Cancel discards edits after sorting')
+        edit(0, '.uu-pf-filter-name', 'Kind')
+        edit(1, '.uu-pf-inline-limit', '1')
+        edit(1, '.uu-pf-sort', 'value-desc')
+        click(managerRow(0), '.uu-pf-down')
+        assert(row('beta').textContent?.includes('b (3)') === true, 'Draft edits leave live filters unchanged')
+        await managerAction('Save')
+        assert(sortableFilter.getState().properties.join(',') === 'zebra,beta', 'Manager preserves explicit row order')
+        assert(valueOrder(row('zebra')) === 'z', 'Each filter sorts before applying its own inline limit')
+        assert(valueOrder(row('Kind')) === 'b', 'Renaming retains the property source')
+
+        click(row('Kind'), '.uu-pf-name')
+        click(manager(), '.uu-pf-add')
+        assert(managerRow(2).querySelector<HTMLInputElement>('.uu-pf-filter-name')?.value === '',
+            'New filters start with an empty name')
+        edit(2, '.uu-pf-source', 'expression')
+        edit(2, '.uu-pf-source-value', 'item.ALP')
+        assert(managerRow(2).querySelector<HTMLInputElement>('.uu-pf-filter-name')?.value === 'item.ALP',
+            'An untouched name follows expression edits')
+        const expressionInput = managerRow(2).querySelector<HTMLInputElement>('.uu-pf-source-value')
+        if (!expressionInput) throw new Error('Missing expression input')
+        assert(Array.from(managerRow(2).querySelectorAll('.uu-suggestion-option')).map(option => option.textContent).join(',') === 'alpha,alpine',
+            'Standalone expressions suggest property names case-insensitively')
+        expressionInput.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }))
+        assert(expressionInput.value === 'item.alpha', 'Accepting a suggestion inserts the full property access')
+        assert(managerRow(2).querySelector<HTMLInputElement>('.uu-pf-filter-name')?.value === 'item.alpha',
+            'Suggestion completion also updates an untouched name')
+        edit(2, '.uu-pf-filter-name', 'Bucket')
+        edit(2, '.uu-pf-source-value', 'item.alpha === "a" ? ["first", "shared"] : ["second", "shared"]')
+        assert(managerRow(2).querySelector<HTMLInputElement>('.uu-pf-filter-name')?.value === 'Bucket',
+            'Manually edited names remain independent of expressions')
+        edit(2, '.uu-pf-inline-limit', '0')
+        await managerAction('Save')
+        assert(valueOrder(row('Bucket')) === '', 'Zero inline values collapses every unselected value')
+        click(row('Bucket'), '.uu-pf-more')
+        const bucketDialog = document.querySelector<HTMLElement>('.uu-pf-dialog-values')
+        if (!bucketDialog) throw new Error('Missing expression values dialog')
+        choose(bucketDialog, 'first')
+        closeValuesDialog()
+        assert(sortableFilter.getFilteredItems().length === 2, 'Expression arrays provide multiple selectable values')
+        assert(valueOrder(row('Bucket')) === 'first', 'Selected values remain inline even with a zero limit')
+        assert(sortableFilter.getSummary().join() === 'Bucket: first', 'Summary uses the editable filter name')
+
+        click(row('Bucket'), '.uu-pf-name')
+        click(managerRow(2), '.uu-pf-enabled')
+        await managerAction('Save')
+        assert(host.querySelectorAll('.uu-pf-row').length === 2
+            && Array.from(host.querySelectorAll('.uu-pf-name')).every(name => name.textContent !== 'Bucket'),
+            'Disabled filters are omitted from the filter area')
+        assert(sortableFilter.getFilteredItems().length === 3 && sortableFilter.getSummary().length === 0,
+            'Disabled filters pause filtering and active summaries')
+        host.replaceChildren()
+        sortableFilter = new PropertyFilter(host, sortableItems, stateKey)
+        assert(host.querySelectorAll('.uu-pf-row').length === 2 && valueOrder(row('zebra')) === 'z',
+            'Recreation restores names, expressions, enabled states, limits and sorting')
+        click(row('Kind'), '.uu-pf-name')
+        assert(managerRow(2).querySelector<HTMLInputElement>('.uu-pf-enabled')?.checked === false,
+            'Disabled filters remain available in management')
+        click(managerRow(2), '.uu-pf-enabled')
+        edit(2, '.uu-pf-filter-name', 'Renamed')
+        await managerAction('Save')
+        assert(sortableFilter.getFilteredItems().length === 2 && valueOrder(row('Renamed')) === 'first',
+            'Enabling and renaming preserve selected values')
+
+        click(row('Renamed'), '.uu-pf-name')
+        edit(2, '.uu-pf-source-value', '[')
+        await managerAction('Save')
+        assert(!!manager().querySelector('.uu-pf-manager-error')?.textContent, 'Invalid syntax is reported inline')
+        assert(sortableFilter.getFilteredItems().length === 2, 'Invalid drafts preserve the committed state')
+        edit(2, '.uu-pf-source-value', 'item.missing.value')
+        await managerAction('Save')
+        assert(!!manager().querySelector('.uu-pf-manager-error')?.textContent, 'Expression runtime failures prevent saving')
+        edit(2, '.uu-pf-source-value', 'item.zebra')
+        edit(2, '.uu-pf-inline-limit', '-1')
+        await managerAction('Save')
+        assert(manager().querySelector('.uu-pf-manager-error')?.textContent?.includes('non-negative integer') === true,
+            'Invalid inline limits prevent saving')
+        await managerAction('Cancel')
+        assert(sortableFilter.getFilteredItems().length === 2, 'Cancel discards all draft changes')
+        click(row('Renamed'), '.uu-pf-name')
+        edit(2, '.uu-pf-source-value', 'item.zebra')
+        edit(2, '.uu-pf-inline-limit', '1')
+        await managerAction('Save')
+        assert(sortableFilter.getFilteredItems().length === 3 && sortableFilter.getSummary().length === 0,
+            'Changing the source clears selections belonging to the old expression')
+        choose(row('Renamed'), 'x')
+        click(row('Renamed'), '.uu-pf-name')
+        click(managerRow(2), '.uu-pf-delete')
+        await managerAction('Save')
+        assert(sortableFilter.getFilteredItems().length === 3 && sortableFilter.getState().properties.length === 2,
+            'Deleting a filter removes its selection and definition')
+        click(row('Kind'), '.uu-pf-name')
+        click(managerRow(1), '.uu-pf-delete')
+        click(managerRow(0), '.uu-pf-delete')
+        await managerAction('Save')
+        assert(!!host.querySelector('.uu-pf-select'), 'Deleting every filter leaves an accessible manager entry')
+        click(host, '.uu-pf-select')
+        click(manager(), '.uu-pf-add')
+        await managerAction('Save')
+        assert(sortableFilter.getState().properties.length === 1, 'Filters can be added to an empty panel')
+        choose(row('zebra'), 'x')
+        click(row('zebra'), '.uu-pf-name')
+        click(managerRow(0), '.uu-pf-enabled')
+        await managerAction('Save')
+        assert(host.querySelectorAll('.uu-pf-row').length === 0 && !!host.querySelector('.uu-pf-select'),
+            'Disabling every filter keeps the management entry accessible')
+        assert(sortableFilter.getFilteredItems().length === 3, 'All disabled filters leave every item available')
+        click(host, '.uu-pf-select')
+        click(managerRow(0), '.uu-pf-enabled')
+        await managerAction('Save')
+        assert(sortableFilter.getFilteredItems().length === 1 && valueOrder(row('zebra')) === 'x,y,z',
+            'Re-enabling a hidden filter restores its selection')
+        click(row('zebra'), '.uu-pf-name')
+        click(managerRow(0), '.uu-pf-property')
+        pickProperty('beta')
+        await pickerAction('OK')
+        await managerAction('Save')
+        assert(valueOrder(row('beta')) === 'b' && sortableFilter.getFilteredItems().length === 3,
+            'Saving a picked property applies its values and clears the previous source selection')
+        click(row('beta'), '.uu-pf-name')
+        edit(0, '.uu-pf-filter-name', 'beta')
+        await managerAction('Save')
+        host.replaceChildren()
+        sortableFilter = new PropertyFilter(host, sortableItems, stateKey)
+        click(row('beta'), '.uu-pf-name')
+        click(managerRow(0), '.uu-pf-property')
+        pickProperty('alpha')
+        await pickerAction('OK')
+        assert(managerRow(0).querySelector<HTMLInputElement>('.uu-pf-filter-name')?.value === 'beta',
+            'A manual name equal to its source stays independent after restoration')
+        await managerAction('Save')
+        assert(valueOrder(row('beta')) === 'a,b', 'A restored custom name survives property changes')
 
         const nestedItems: { id: string, user: { city: string, tags: string[], extra?: string } | null, 'user.city': string }[] = [
             { id: 'a', user: { city: 'x', tags: ['red', 'blue'] }, 'user.city': 'literal-a' },
@@ -382,6 +474,38 @@ export async function runPropertyFilterTests() {
         view = nestedView()
         assert(view.querySelectorAll('.uu-va-table-row').length === 1, 'Nested filters restore in recreated array views')
         assert(view.querySelector('.uu-va-table-cell')?.textContent === 'b', 'Restored nested selections retain their values')
+
+        host.replaceChildren()
+        const expressionView = visualizeArray(items, {
+            initialFilterProps: ['group'],
+            renderStyles: ['table'],
+            renderOption: { props: ['group'] },
+            filterUtils: { label: (value: string) => value.toUpperCase() },
+            filterItemMethods: { bucket: item => item.kind },
+        })
+        host.appendChild(expressionView)
+        click(row('group'), '.uu-pf-name')
+        edit(0, '.uu-pf-source', 'expression')
+        edit(0, '.uu-pf-source-value', 'item.')
+        assert(Array.from(managerRow(0).querySelectorAll('.uu-suggestion-option')).map(option => option.textContent).join(',') === 'bucket,group,kind',
+            'Expression management shares item method and property suggestions with array filtering')
+        edit(0, '.uu-pf-source-value', 'util.LA')
+        const utilityInput = managerRow(0).querySelector<HTMLInputElement>('.uu-pf-source-value')
+        if (!utilityInput) throw new Error('Missing utility expression input')
+        assert(managerRow(0).querySelector('.uu-suggestion-option')?.textContent === 'label',
+            'Expression management suggests registered utility functions')
+        utilityInput.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }))
+        assert(utilityInput.value === 'util.label(', 'Utility completion inserts a function call')
+        edit(0, '.uu-pf-source', 'property')
+        assert(!utilityInput.hasAttribute('aria-controls') && managerRow(0).querySelector('.uu-pf-source-value')?.tagName === 'SPAN',
+            'Switching to a property disposes the expression editor')
+        edit(0, '.uu-pf-source', 'expression')
+        edit(0, '.uu-pf-source-value', 'util.label(item.bucket())')
+        edit(0, '.uu-pf-filter-name', 'Computed')
+        await managerAction('Save')
+        choose(row('Computed'), 'X')
+        assert(expressionView.querySelectorAll('.uu-va-table-row').length === 2,
+            'Array expression filters share util functions and item methods with text expressions')
         return { passed: checks }
     } finally {
         host.remove()

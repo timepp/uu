@@ -362,19 +362,42 @@ const filter = new uu.PropertyFilter(parent, items, 'orders-filter', {
 })
 ```
 
-The filter-property picker supports sorting by count (distinct values, highest
-first) or property name (ascending/descending), without changing the selected
-properties' order. Every filter row ends with `...` to open its values dialog,
-which supports count and value sorting (ascending/descending). Each property's
-sort choice is saved with the filter state and applies immediately to both the
-dialog and inline values, including which values fit within the inline limit.
-In the property picker, search, icon-only sorting, and select-all/clear actions
-are separate groups on the same toolbar, in that order. Options use the same
-outline, hover, and primary selected-button styles as the Sort dialog; the
-selected-properties area keeps its pale yellow highlight. The selected properties
-appear below all options with their label on the same row. Drag
-selected properties horizontally to reorder, regardless of the pointer's
-vertical position.
+Click a filter's name on the left to open **Manage Filters**. Each row supports
+inline editing of its name, source, inline-value limit, sort order, and enabled
+state. Add or delete filters and use Up/Down to reorder them. **Save** applies
+all edits together; **Cancel** discards the draft. The empty panel also offers
+the management button.
+
+New filters start with an empty name. Until the name is manually edited, it
+automatically follows the selected property or expression, including suggestion
+completion. Manually edited names are preserved across source changes and saved
+with the filter settings.
+
+With **Property**, click the displayed property name to open a single-selection
+dialog with search and count/name sorting, including registered virtual
+properties. Choose **Expression** to derive values, for example
+`item.price >= 100 ? "High" : "Low"`. Expressions use `item` and `util`, including
+the array view's `filterItemMethods` and `filterUtils`. Typing `item.` or `util.`
+offers the same property and function suggestions as the main filter input.
+Array results provide
+multiple values for an item. Syntax and evaluation errors appear in the manager
+and keep the draft open for correction. Saved expressions that fail against
+updated data display an error beside their filter row.
+
+Each filter controls how many unselected values appear inline (default `20`),
+with selected values always visible. Set the limit to `0` to keep just `All`,
+selected values, and `...`. Standalone filters use `maxInlineValues` as the
+default for individual rows. Every row ends with `...` to open its values
+dialog. Sorting by count (highest first) or value (ascending/descending) applies
+to both the dialog and inline values before the limit is applied. Sorting in
+the values dialog updates the same per-filter setting.
+
+Disabled filters are hidden from the filter area and pause their filtering.
+Manage Filters keeps every filter available, including when all are disabled.
+Re-enabling restores their rows and selected values. Renaming, reordering, and changing
+display settings preserve selections; changing the property or expression
+clears that filter's selections. Names, sources, display settings, enabled
+states, row order, and selected values are saved with the filter state.
 
 The visible-property picker provides text buttons for `Select all`, `Select none`,
 and `Select differing props`. The latter replaces the selection with properties

@@ -1,4 +1,4 @@
-import { createElement } from './uu-dom.ts'
+import { createElement, fa } from './uu-dom.ts'
 import { registerDomResource, registerModule } from './uu-runtime-state.ts'
 
 export type SuggestionFunction = (context: string, candidates: string[]) => string[]
@@ -18,6 +18,13 @@ export type SuggestionEditControl = {
     element: HTMLDivElement
     input: HTMLInputElement
     dispose: () => void
+}
+
+export type ExpressionEditSuggestions = {
+    properties: readonly string[]
+    flattenNestedObjects?: boolean
+    itemMethods?: ReadonlyMap<string, { label: string }>
+    utilities?: ReadonlyMap<string, { label: string }>
 }
 
 export function createSuggestionEditControl(
@@ -183,6 +190,63 @@ export function createSuggestionEditControl(
             }
         }
     }
+}
+
+export function createExpressionEditControl(
+    input: HTMLInputElement,
+    getSuggestions: () => ExpressionEditSuggestions,
+): SuggestionEditControl {
+    let suggestions = new Map<string, { name: string, label: string }>()
+    const propertyAccess = (name: string) => /^[$_\p{ID_Start}][$\u200c\u200d\p{ID_Continue}]*$/u.test(name)
+        ? `.${name}` : `[${JSON.stringify(name)}]`
+    return createSuggestionEditControl([], context => {
+        const { properties, flattenNestedObjects, itemMethods, utilities } = getSuggestions()
+        suggestions = new Map()
+        const addFunctions = (namespace: 'item' | 'util', functions?: ReadonlyMap<string, { label: string }>) => {
+            for (const [name, { label }] of functions || []) {
+                suggestions.set(`${namespace}${propertyAccess(name)}(`, { name, label })
+            }
+        }
+        addFunctions('item', itemMethods)
+        for (const prop of properties) {
+            const segments = flattenNestedObjects ? prop.match(/\["(?:\\.|[^"\\])*"\]|[^.[\]]+/g) || [] : [prop]
+            const expression = 'item' + segments.map(segment =>
+                flattenNestedObjects && segment.startsWith('[') ? segment : propertyAccess(segment)).join('')
+            suggestions.set(expression, { name: prop, label: prop })
+        }
+        addFunctions('util', utilities)
+        const dot = context.indexOf('.')
+        const namespace = context.slice(0, dot)
+        const query = context.slice(dot + 1).toLowerCase()
+        return [...suggestions].filter(([candidate, { name }]) =>
+            (candidate.startsWith(`${namespace}.`) || candidate.startsWith(`${namespace}[`))
+            && name.toLowerCase().includes(query)).map(([candidate]) => candidate)
+    }, {
+        input,
+        excludeSelected: false,
+        getContext: (text, cursor, suggestion) => {
+            const match = /(?<![$\p{ID_Continue}.])(item|util)\.([$\p{ID_Continue}.]*)$/u.exec(text.slice(0, cursor))
+            if (!match) return undefined
+            const suffix = text.slice(cursor).match(/^[$\p{ID_Continue}.]*/u)![0]
+            let end = cursor + suffix.length
+            if (suggestion?.endsWith('(')) end += text.slice(end).match(/^\s*\(/)?.[0].length ?? 0
+            return { start: match.index, end, text: match[0] }
+        },
+        renderSuggestion: suggestion => {
+            const isMethod = suggestion.endsWith('(')
+            const row = createElement(null, 'div', ['d-flex', 'align-items-center'], '', { gap: '6px' })
+            const icon = fa(isMethod ? 'fa-cube' : 'fa-wrench')
+            icon.classList.add(isMethod ? 'uu-va-filter-method-icon' : 'uu-va-filter-property-icon')
+            icon.style.color = isMethod ? '#9b59b6' : '#3879b5'
+            icon.style.width = '16px'
+            icon.style.flexShrink = '0'
+            icon.style.textAlign = 'center'
+            icon.setAttribute('aria-hidden', 'true')
+            row.appendChild(icon)
+            createElement(row, 'span', [], suggestions.get(suggestion)!.label, { minWidth: '0', overflowWrap: 'anywhere' })
+            return row
+        },
+    })
 }
 
 function ensureTokenStyles() {

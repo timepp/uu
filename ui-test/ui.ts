@@ -88,6 +88,7 @@ function createShowcase() {
     const guide = uu.createElement(root, 'ul', ['small'])
     for (const text of [
         'Filter category, status, shipping.region, and tags. Ctrl-click adds values; All clears a row. Hidden columns can still filter.',
+        'Click a filter name to manage filters: rename, pick a Property or enter an Expression with suggestions, set inline limits and sorting, reorder, or hide and pause a row. Save applies edits; Cancel discards them.',
         'Try text search "eco", or expressions: item.price > 50 && item.featured, item.shipping.region === "North", item.tags.includes("gift"). Press Enter to apply.',
         'Type item. to complete properties and isAvailable()/priceAbove(), or util. for contains(), inRange(), and hasAny(). Both match any part of a name. Try the filter examples below.',
         'Switch table / tile / wall; click sortable headers, choose columns, change page size, or open Charts for price, rating, dates, booleans, and colors.',
