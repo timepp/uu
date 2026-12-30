@@ -16,6 +16,7 @@ import { Pager } from './uu-pager.ts'
 import { prompt } from './uu-input.ts'
 import { showSelection } from './uu-selection.ts'
 import { PropertyFilter } from './uu-propfilter.ts'
+import { bin } from './uu-bin.ts'
 import { createExpressionEditControl } from './uu-suggestion-edit.ts'
 import { DraggableSortedContainer } from './uu-dnd.ts'
 import { withUI } from './uu-progress.ts'
@@ -259,6 +260,9 @@ export function visualizeArray<T extends object>(arr: T[], cfg: Partial<Visualiz
     }
     const filterItemMethods = parseFilterFunctions(cfg.filterItemMethods, 'item method')
     const filterUtilityFunctions = parseFilterFunctions(cfg.filterUtils, 'utility')
+    if (!filterUtilityFunctions.has('bin')) {
+        filterUtilityFunctions.set('bin', { label: 'bin(value, size) or bin(value, start, size)', fn: bin })
+    }
     const filterUtils = Object.fromEntries([...filterUtilityFunctions].map(([name, { fn }]) => [name, fn]))
     function validateFilterItemMethods(items: readonly T[]) {
         for (const name of filterItemMethods.keys()) {

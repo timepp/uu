@@ -1,5 +1,42 @@
 import * as tu from '../src/tu.ts'
+import { bin, binValue, compareFilterValues, parseBin } from '../src/uu-bin.ts'
 import * as ut from 'jsr:@std/assert@1.0.2'
+
+Deno.test('numeric bins use a boundary in both directions and include only the lower endpoint', () => {
+    const grouping = parseBin(' 5, 10 ')!
+    const values = [-5.1, -5, 0, 4.99, 5, 14.99, 15, '14', false]
+    const expected = ['-15--5', '-5-5', '-5-5', '-5-5', '5-15', '5-15', '15-25', '14', false]
+    ut.assertEquals(values.map(value => binValue(value, grouping)), expected)
+    ut.assertEquals(values.map(value => bin(value, 5, 10)), expected)
+    ut.assertEquals(parseBin('10'), parseBin('0,10'))
+    ut.assertEquals(bin(9.9, 10), '0-10')
+    ut.assertEquals(bin(10, 10), '10-20')
+    ut.assertEquals(bin(-0.01, 10), '-10-0')
+    ut.assertEquals(bin(0.3, 0.1), '0.3-0.4')
+    ut.assertEquals(bin(0.3 - Number.EPSILON, 0.1), '0.2-0.3')
+    ut.assertEquals(bin(-0.2, 0.1, 0.1), '-0.2--0.1')
+    ut.assertEquals(bin(3e-7, 1e-7), '0.0000003-0.0000004')
+    ut.assertEquals(bin(1e20, 1), '100000000000000000000-100000000000000000001')
+})
+
+Deno.test('bin labels sort by numeric boundaries in both directions', () => {
+    const labels = [0, 100, 150, 50].map(value => String(bin(value, 50)))
+    const ascending = ['0-50', '50-100', '100-150', '150-200']
+    ut.assertEquals(labels.sort(compareFilterValues), ascending)
+    ut.assertEquals(labels.sort((a, b) => compareFilterValues(b, a)), ascending.reverse())
+    ut.assertEquals(['0.2-0.3', '-0.1-0', '-0.5--0.4', '0.15-0.2'].sort(compareFilterValues),
+        ['-0.5--0.4', '-0.1-0', '0.15-0.2', '0.2-0.3'])
+})
+
+Deno.test('blank bins preserve original values and invalid bins are rejected', () => {
+    ut.assertEquals(parseBin('  '), undefined)
+    ut.assertEquals(parseBin(undefined), undefined)
+    for (const input of ['0', '-1', ',10', '5,', '1,2,3', 'a,2', '2px', 'Infinity', '1e999,10', '1,0']) {
+        ut.assertThrows(() => parseBin(input), Error, 'Bin')
+    }
+    ut.assertThrows(() => bin(10, 0), RangeError)
+    ut.assertThrows(() => bin(10, NaN, 1), RangeError)
+})
 
 Deno.test('flattened properties preserve paths, whole values and original objects', () => {
     const date = new Date('2026-01-01')

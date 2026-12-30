@@ -242,6 +242,12 @@ in later items, and refresh when more data is loaded. With
 names are inserted using bracket notation. Enter or Tab accepts a completion;
 Enter with the popup closed applies the filter.
 
+Both text and property filter expressions include `util.bin(value, size)` and
+`util.bin(value, start, size)`. For example, `util.bin(item.price, 5, 10)`
+returns the string `"5-15"` for prices from `5` up to (but excluding) `15`.
+Use `util.bin(item.price, 10) === "10-20"` to match that interval. A custom `bin` utility takes
+precedence in expressions.
+
 Pass `filterUtils` to expose helper functions through `util`:
 
 ```typescript
@@ -379,10 +385,20 @@ properties. Choose **Expression** to derive values, for example
 `item.price >= 100 ? "High" : "Low"`. Expressions use `item` and `util`, including
 the array view's `filterItemMethods` and `filterUtils`. Typing `item.` or `util.`
 offers the same property and function suggestions as the main filter input.
-Array results provide
-multiple values for an item. Syntax and evaluation errors appear in the manager
+Array results provide multiple values for an item. Syntax and evaluation errors appear in the manager
 and keep the draft open for correction. Saved expressions that fail against
 updated data display an error beside their filter row.
+
+**Bin** groups numeric values into `start-end` strings, including the lower
+boundary and excluding the upper boundary. Leave it blank
+for original values, enter a positive `size` (equivalent to `0,size`), or enter
+`start,size` to anchor a boundary at `start`. Intervals extend in both directions:
+with `5,10`, values `4`, `5`, `14`, and `15` group as `-5-5`, `5-15`, `5-15`, and `15-25`.
+Grouping applies to finite numbers from properties, getters, and expressions,
+including individual array elements. Strings such as `"14"` retain their value.
+Value sorting compares interval boundaries numerically, including ranges
+returned by `util.bin`. Counts and selections use the grouped values. Changing the bin clears that
+filter's selection.
 
 Each filter controls how many unselected values appear inline (default `20`),
 with selected values always visible. Set the limit to `0` to keep just `All`,

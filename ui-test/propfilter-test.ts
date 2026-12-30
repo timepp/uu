@@ -453,6 +453,54 @@ export async function runPropertyFilterTests() {
         choose(row('virtual'), 'c')
         assert(virtualFilter.getFilteredItems()[0] === nestedItems[2], 'Virtual properties also work without flattening')
 
+        host.replaceChildren()
+        localStorage.removeItem(stateKey)
+        const prices = [4, 5, 14, 15, '14'].map(price => ({ price }))
+        let priceFilter = new PropertyFilter(host, prices, stateKey, { initialProperties: ['price'] })
+        click(row('price'), '.uu-pf-name')
+        const binColumn = Array.from(manager().querySelectorAll('th')).findIndex(header => header.textContent === 'Bin')
+        const binField = managerRow(0).children[binColumn].querySelector<HTMLInputElement>('.uu-pf-bin')
+        assert(!!binField, 'The initial property row places the bin input under Bin')
+        edit(0, '.uu-pf-bin', '10')
+        edit(0, '.uu-pf-source', 'expression')
+        edit(0, '.uu-pf-source', 'property')
+        assert(managerRow(0).querySelectorAll('.uu-pf-bin').length === 1 && binField?.value === '10'
+            && managerRow(0).children[binColumn].contains(binField),
+            'Switching sources preserves a single bin input in the same column')
+        edit(0, '.uu-pf-bin', '5,0')
+        await managerAction('Save')
+        assert(manager().querySelector('.uu-pf-manager-error')?.textContent?.includes('Bin') === true,
+            'Invalid bins leave the manager open')
+        edit(0, '.uu-pf-bin', '5,10')
+        await managerAction('Save')
+        assert(row('price').textContent?.includes('5-15 (2)') === true && row('price').textContent?.includes('14 (1)') === true,
+            'Bins combine numeric values and preserve numeric strings')
+        choose(row('price'), '5-15')
+        assert(priceFilter.getFilteredItems().map(item => item.price).join() === '5,14',
+            'Selections apply to the entire bin')
+        host.replaceChildren()
+        priceFilter = new PropertyFilter(host, prices, stateKey)
+        assert(priceFilter.getFilteredItems().length === 2 && priceFilter.getSummary()[0] === 'price: 5-15',
+            'Saved bin settings restore the selected group')
+        click(row('price'), '.uu-pf-name')
+        edit(0, '.uu-pf-bin', '')
+        await managerAction('Save')
+        assert(priceFilter.getFilteredItems().length === prices.length && row('price').textContent?.includes('14 (2)') === true,
+            'Clearing a bin removes its selection and restores original grouping')
+        click(row('price'), '.uu-pf-name')
+        edit(0, '.uu-pf-source', 'expression')
+        edit(0, '.uu-pf-source-value', '[util.bin(item.price, 5, 10), "other"]')
+        edit(0, '.uu-pf-filter-name', 'Bands')
+        edit(0, '.uu-pf-bin', '10')
+        await managerAction('Save')
+        choose(row('Bands'), '5-15')
+        assert(priceFilter.getFilteredItems().length === 2 && row('Bands').textContent?.includes('other (5)') === true,
+            'Bin preserves interval strings returned by util.bin in expression arrays')
+        click(row('Bands'), '.uu-pf-name')
+        edit(0, '.uu-pf-bin', '0, 10')
+        await managerAction('Save')
+        assert(priceFilter.getFilteredItems().length === 2, 'Equivalent bin formats preserve the selected group')
+
         function nestedView() {
             host.replaceChildren()
             const view = visualizeArray(nestedItems, {

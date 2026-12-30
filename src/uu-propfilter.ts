@@ -1,4 +1,5 @@
 import * as tu from './tu.ts'
+import { bin, binValue, compareFilterValues, parseBin, sameBin, type Bin } from './uu-bin.ts'
 import { createElement } from './uu-dom.ts'
 import { showDialog } from './uu-dialog.ts'
 import { showSelection } from './uu-selection.ts'
@@ -12,6 +13,7 @@ export type PropertyFilterDefinition = {
     nameEdited?: boolean
     source: 'property' | 'expression'
     value: string
+    bin?: string
     enabled: boolean
     maxInlineValues?: number
     sort: PropertyValueSort
@@ -57,10 +59,10 @@ function valueToString(value: unknown) {
     }
 }
 
-function normalizeValues(values: unknown | unknown[]) {
+function normalizeValues(values: unknown, grouping?: Bin) {
     return arraylize(values)
         .filter(value => value !== undefined && value !== null)
-        .map(valueToString)
+        .map(value => valueToString(grouping ? binValue(value, grouping) : value))
         .filter(value => value !== '')
 }
 
@@ -72,10 +74,6 @@ function countValues<T extends object>(items: T[], property: NormalizedProperty<
         }
     }
     return counts
-}
-
-function sortedKeysByCount(counts: Record<string, number>) {
-    return Object.keys(counts).sort((a, b) => (counts[b] || 0) - (counts[a] || 0) || a.localeCompare(b))
 }
 
 function injectPropertyFilterStyles() {
@@ -151,6 +149,9 @@ function injectPropertyFilterStyles() {
         .uu-pf-manager .uu-pf-inline-limit {
             width: 5rem;
         }
+        .uu-pf-manager .uu-pf-bin {
+            width: 7rem;
+        }
         .uu-pf-manager .uu-pf-source-value {
             width: 100%;
             min-width: 240px;
@@ -205,7 +206,7 @@ export class PropertyFilter<T extends object> {
         this.items = items
         this.flattenNestedObjects = options.flattenNestedObjects ?? false
         this.valueGetters = options.valueGetters || {}
-        this.expressionUtils = options.expressionUtils || {}
+        this.expressionUtils = { bin, ...options.expressionUtils }
         this.getExpressionItem = options.getExpressionItem || (item => item)
         this.expressionSuggestions = options.expressionSuggestions || (() => ({
             properties: this.availablePropertyNames,
@@ -254,13 +255,14 @@ export class PropertyFilter<T extends object> {
     }
 
     private compileDefinition(definition: PropertyFilterDefinition): (item: T) => string[] {
+        const grouping = parseBin(definition.bin)
         if (definition.source === 'expression') {
             const evaluate = new Function('item', 'util', `"use strict"; return (${definition.value}\n)`) as
                 (item: T, util: typeof this.expressionUtils) => unknown
-            return item => normalizeValues(evaluate(this.getExpressionItem(item), this.expressionUtils))
+            return item => normalizeValues(evaluate(this.getExpressionItem(item), this.expressionUtils), grouping)
         }
         const getter = this.valueGetters[definition.value]
-        return item => normalizeValues(getter ? getter(item) : tu.getDataProperty(item, definition.value, this.flattenNestedObjects))
+        return item => normalizeValues(getter ? getter(item) : tu.getDataProperty(item, definition.value, this.flattenNestedObjects), grouping)
     }
 
     private normalizeProperty(id: string): NormalizedProperty<T> {
@@ -339,7 +341,7 @@ export class PropertyFilter<T extends object> {
     }
 
     private allPropertyValues(property: NormalizedProperty<T>) {
-        return sortedKeysByCount(countValues(this.items, property))
+        return Object.keys(countValues(this.items, property))
     }
 
     private sortPropertyValues(
@@ -348,9 +350,11 @@ export class PropertyFilter<T extends object> {
         sort: PropertyValueSort = 'count',
     ) {
         return [...values].sort((a, b) => {
-            if (sort === 'value-asc') return a.localeCompare(b)
-            if (sort === 'value-desc') return b.localeCompare(a)
-            return (counts[b] || 0) - (counts[a] || 0) || a.localeCompare(b)
+            if (sort === 'count') {
+                const difference = (counts[b] || 0) - (counts[a] || 0)
+                if (difference) return difference
+            }
+            return sort === 'value-desc' ? compareFilterValues(b, a) : compareFilterValues(a, b)
         })
     }
 
@@ -368,10 +372,10 @@ export class PropertyFilter<T extends object> {
             }
         })
         const content = createElement(null, 'div', ['uu-pf-dialog', 'uu-pf-manager'])
-        createElement(content, 'div', ['mb-2', 'small'], 'Expressions use item and util. Arrays provide multiple values. Inline values: 0 shows only All and selected values.')
+        createElement(content, 'div', ['mb-2', 'small'], 'Expressions use item and util. Arrays provide multiple values. Bin: size or start,size. Inline values: 0 shows only All and selected values.')
         const table = createElement(content, 'table', ['w-100'])
         const header = createElement(createElement(table, 'thead'), 'tr')
-        for (const label of ['Enabled', 'Name', 'Source', 'Property / Expression', 'Inline values', 'Sort', 'Actions']) {
+        for (const label of ['Enabled', 'Name', 'Source', 'Property / Expression', 'Bin', 'Inline values', 'Sort', 'Actions']) {
             createElement(header, 'th', [], label)
         }
         const body = createElement(table, 'tbody')
@@ -435,7 +439,7 @@ export class PropertyFilter<T extends object> {
                     value.onclick = async () => {
                         try {
                             const counts = new Map(this.availablePropertyNames.map(property => {
-                                const getValues = this.compileDefinition({ ...definition, value: property })
+                                const getValues = this.compileDefinition({ ...definition, value: property, bin: undefined })
                                 return [property, this.allPropertyValues({ id: property, name: property, getValues }).length]
                             }))
                             const selection = await showSelection('Select Filter Property',
@@ -467,6 +471,11 @@ export class PropertyFilter<T extends object> {
                     renderSource()
                 }
                 renderSource()
+                const binInput = createElement(cell(), 'input', ['uu-pf-bin', 'form-control'], '', {}, {
+                    value: definition.bin ?? '', placeholder: 'size', ariaLabel: 'Bin',
+                    title: 'size or start,size (positive size). Leave blank for original values.',
+                })
+                binInput.oninput = () => { definition.bin = binInput.value.trim() || undefined }
                 const limit = createElement(cell(), 'input', ['uu-pf-inline-limit', 'form-control'], '', {}, {
                     type: 'number', min: '0', step: '1', value: String(definition.maxInlineValues ?? this.maxInlineValues),
                     ariaLabel: 'Inline values',
@@ -539,7 +548,8 @@ export class PropertyFilter<T extends object> {
                         for (const { id, definition } of drafts) {
                             const previous = this.state.definitions[id]
                             if (previous?.source === definition.source && previous.value === definition.value
-                                && Object.hasOwn(this.state.filters, id)) filters[id] = this.state.filters[id]
+                                && Object.hasOwn(this.state.filters, id)
+                                && sameBin(previous.bin, definition.bin)) filters[id] = this.state.filters[id]
                             definition.name = (definition.nameEdited ? definition.name : definition.value).trim()
                         }
                         this.state = {

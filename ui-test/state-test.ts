@@ -291,7 +291,7 @@ export async function runStateTests() {
             key: 'Enter', bubbles: true, cancelable: true
         }))
         typeUtility('util.')
-        assert(Array.from(utilsView.querySelectorAll('.uu-suggestion-option')).map(option => option.textContent).join(',') === 'atLeast(value: number, minimum: number) // Numeric threshold,constant,is-even,fail', 'Utility completion displays original configuration keys')
+        assert(Array.from(utilsView.querySelectorAll('.uu-suggestion-option')).map(option => option.textContent).join(',') === 'atLeast(value: number, minimum: number) // Numeric threshold,constant,is-even,fail,bin(value, size) or bin(value, start, size)', 'Utility completion includes custom functions and bin')
         typeUtility('util.minimum')
         assert(utilsInput.getAttribute('aria-expanded') === 'false', 'Utility matching excludes signature parameters')
         typeUtility('util.threshold')
@@ -318,6 +318,10 @@ export async function runStateTests() {
         typeUtility('util["is-even"](item.id)')
         enterUtility()
         assert(firstId(utilsView) === '2', 'Bracket utility calls execute correctly')
+        typeUtility('util.bin(item.id, 2) === "2-4"')
+        enterUtility()
+        assert(firstId(utilsView) === '2' && utilsView.querySelectorAll('.uu-va-table-row').length === 1,
+            'Built-in bin works alongside custom utilities')
         typeUtility('util.fail()')
         enterUtility()
         assert(utilsInput.classList.contains('uu-has-error'), 'Utility failures use the filter error indication')
@@ -418,7 +422,8 @@ export async function runStateTests() {
         assert(nestedInput.value === 'item.nested["special key"]', 'Substring completion matches nested special path segments')
         nestedInput.value = 'util.'
         nestedInput.dispatchEvent(new Event('input', { bubbles: true }))
-        assert(nestedInput.getAttribute('aria-expanded') === 'false', 'Views without supplied utilities offer no utility suggestions')
+        assert(element(nestedView, '.uu-suggestion-option').textContent?.startsWith('bin(') === true,
+            'Views without supplied utilities suggest the built-in bin')
 
         const loadedView = visualizeArray<{ id: number, extra?: string }>([{ id: 1 }], {
             renderStyles: ['table'], loadMore: async () => [{ id: 2, extra: 'loaded' }]
