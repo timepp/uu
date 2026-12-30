@@ -75,6 +75,22 @@ export function runSuggestionEditTests() {
         type(context, 'item.al')
         press(context, 'Enter')
         assert(context.input.value === 'item.alpha', 'Custom contexts preserve the rest of the input')
+        const triggered = create({
+            excludeSelected: false,
+            getContext: (text, cursor) => text.startsWith('item.')
+                ? { start: 5, end: cursor, text: text.slice(5, cursor) } : undefined,
+            renderSuggestion: suggestion => {
+                const row = document.createElement('div')
+                row.textContent = `${suggestion}: sample`
+                return row
+            },
+        })
+        type(triggered, 'al')
+        assert(triggered.input.getAttribute('aria-expanded') === 'false', 'Undefined contexts suppress suggestions')
+        type(triggered, 'item.al')
+        assert(triggered.element.querySelector('.uu-suggestion-option')?.textContent === 'alpha: sample', 'Custom renderers display option content')
+        press(triggered, 'Enter')
+        assert(triggered.input.value === 'item.alpha', 'Custom option content preserves the insertion value')
         return { checks }
     } finally {
         controls.forEach(control => control.dispose())

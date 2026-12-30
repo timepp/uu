@@ -165,7 +165,7 @@ export function runSortingTests() {
         getSortingValue: () => undefined,
     }), 'c,b,a', 'raw index fallback')
     assertOrder(create({
-        filter: 'score > 0',
+        filter: 'item.score > 0',
         sortBy: [{ prop: 'status', order: 'asc' }],
         getSortingValue: (item, prop, dataIndex) => {
             if (items[dataIndex] !== item) throw new Error('Filtered index must remain original')

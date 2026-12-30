@@ -103,7 +103,7 @@ export async function runStateTests() {
 
         element(view, '.uu-pager-next').click()
         const filter = element<HTMLInputElement>(view, '.uu-va-filter')
-        filter.value = 'id > 6'
+        filter.value = 'item.id > 6'
         filter.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }))
         assert(firstId(view) === '7', 'Text filtering resets to the first result page')
         element(view, '.uu-pager-next').click()
@@ -218,6 +218,218 @@ export async function runStateTests() {
         assert(!!view.querySelector('.uu-pf-select') && !view.querySelector('.uu-pf-name'), 'Saved empty filter properties override recommendations in visualizeArray')
         view = create(items, { stateKey: '', initialFilterProps: ['group'] })
         assert(element(view, '.uu-va-pf').style.display !== 'none' && element(view, '.uu-pf-name').textContent === 'group', 'Unkeyed views also display initial filter properties')
+
+        const filterItems = [
+            { id: 1, enabled: false, uniform: 'same', missing: undefined, item: { enabled: true } },
+            { id: 2, enabled: true, uniform: 'same', missing: undefined, item: { enabled: false }, 'special key': 'sample' },
+        ]
+        view = visualizeArray(filterItems, { renderStyles: ['table'], renderOption: { props: ['id'] } })
+        host.replaceChildren(view)
+        const expressionInput = element<HTMLInputElement>(view, '.uu-va-filter')
+        const typeExpression = (text: string, cursor = text.length) => {
+            expressionInput.value = text
+            expressionInput.setSelectionRange(cursor, cursor)
+            expressionInput.dispatchEvent(new Event('input', { bubbles: true }))
+        }
+        const enterExpression = () => expressionInput.dispatchEvent(new KeyboardEvent('keydown', {
+            key: 'Enter', bubbles: true, cancelable: true
+        }))
+        typeExpression('enabled')
+        assert(expressionInput.getAttribute('aria-expanded') === 'false', 'Ordinary text does not trigger property completion')
+        typeExpression('item.')
+        const options = Array.from(view.querySelectorAll('.uu-suggestion-option'))
+        assert(options.length === 6, 'Completion includes hidden, uniform and later-item properties without synthetic columns')
+        assert(options.map(option => option.textContent).join(',') === 'id,enabled,uniform,missing,item,special key', 'Options display only property names')
+        typeExpression('item.ABL')
+        assert(element(view, '.uu-suggestion-option').textContent === 'enabled', 'Property completion matches any position case-insensitively')
+        enterExpression()
+        assert(expressionInput.value === 'item.enabled', 'Substring completion inserts the full property access')
+        typeExpression('item.nonexistent')
+        assert(expressionInput.getAttribute('aria-expanded') === 'false', 'Unmatched property text closes suggestions')
+        typeExpression('item.en > 0', 7)
+        enterExpression()
+        assert(expressionInput.value === 'item.enabled > 0', 'Completion replaces only the property at the cursor')
+        assert(view.querySelectorAll('.uu-va-table-row').length === 2, 'Accepting completion leaves filtering uncommitted')
+        enterExpression()
+        assert(firstId(view) === '2', 'Explicit item access refers to the row even when it has an item property')
+        typeExpression('item.en')
+        enterExpression()
+        enterExpression()
+        assert(firstId(view) === '2', 'A bare explicit property is evaluated as an expression')
+        typeExpression('item.special')
+        enterExpression()
+        assert(expressionInput.value === 'item["special key"]', 'Special property names use valid bracket access')
+        typeExpression('enabled === true')
+        enterExpression()
+        assert(view.querySelectorAll('.uu-va-table-row').length === 0 && !expressionInput.classList.contains('uu-has-error'), 'Relations without explicit namespaces remain text searches')
+        typeExpression('item.enabled && enabled')
+        enterExpression()
+        assert(view.querySelectorAll('.uu-va-table-row').length === 0, 'Bare property names have no implicit row scope')
+        assert(expressionInput.classList.contains('uu-has-error'), 'Expression evaluation errors are visible')
+
+        let utilityCalls = 0
+        const utilsView = visualizeArray(filterItems, {
+            renderStyles: ['table'], renderOption: { props: ['id'] },
+            filterUtils: {
+                'atLeast(value: number, minimum: number) // Numeric threshold': (value: number, minimum: number) => {
+                    utilityCalls++
+                    return value >= minimum
+                },
+                constant: () => true,
+                'is-even': (value: number) => value % 2 === 0,
+                fail: () => { throw new Error('Utility failure') },
+            }
+        })
+        host.replaceChildren(utilsView)
+        const utilsInput = element<HTMLInputElement>(utilsView, '.uu-va-filter')
+        const typeUtility = (text: string, cursor = text.length) => {
+            utilsInput.value = text
+            utilsInput.setSelectionRange(cursor, cursor)
+            utilsInput.dispatchEvent(new Event('input', { bubbles: true }))
+        }
+        const enterUtility = () => utilsInput.dispatchEvent(new KeyboardEvent('keydown', {
+            key: 'Enter', bubbles: true, cancelable: true
+        }))
+        typeUtility('util.')
+        assert(Array.from(utilsView.querySelectorAll('.uu-suggestion-option')).map(option => option.textContent).join(',') === 'atLeast(value: number, minimum: number) // Numeric threshold,constant,is-even,fail', 'Utility completion displays original configuration keys')
+        typeUtility('util.minimum')
+        assert(utilsInput.getAttribute('aria-expanded') === 'false', 'Utility matching excludes signature parameters')
+        typeUtility('util.threshold')
+        assert(utilsInput.getAttribute('aria-expanded') === 'false', 'Utility matching excludes comments')
+        typeUtility('util.LEA')
+        enterUtility()
+        assert(utilsInput.value === 'util.atLeast(' && utilsInput.selectionStart === utilsInput.value.length, 'Utility substring completion inserts an opening parenthesis and positions the cursor for arguments')
+        assert(utilityCalls === 0 && utilsView.querySelectorAll('.uu-va-table-row').length === 2, 'Accepting a utility leaves filtering uncommitted')
+        typeUtility('util.atLeast(item.id, 2)')
+        enterUtility()
+        assert(firstId(utilsView) === '2' && utilityCalls === 2, 'Utility functions receive row values and retain their closures')
+        typeUtility('util.lea (item.id, 2)', 8)
+        enterUtility()
+        assert(utilsInput.value === 'util.atLeast(item.id, 2)', 'Completing an existing call preserves its arguments without duplicating parentheses')
+        typeUtility('util.atLeast(item.ABL')
+        enterUtility()
+        assert(utilsInput.value === 'util.atLeast(item.enabled', 'Property completion remains available inside utility calls')
+        typeUtility('util.constant()')
+        enterUtility()
+        assert(utilsView.querySelectorAll('.uu-va-table-row').length === 2, 'Utility-only expressions are evaluated without item access')
+        typeUtility('util.even')
+        enterUtility()
+        assert(utilsInput.value === 'util["is-even"](', 'Special utility names use bracket access')
+        typeUtility('util["is-even"](item.id)')
+        enterUtility()
+        assert(firstId(utilsView) === '2', 'Bracket utility calls execute correctly')
+        typeUtility('util.fail()')
+        enterUtility()
+        assert(utilsInput.classList.contains('uu-has-error'), 'Utility failures use the filter error indication')
+
+        const methodItems = [
+            Object.freeze({ id: 1, artist: 'unknown' }),
+            Object.freeze({ id: 2, artist: 'famous' }),
+        ]
+        const receivedItems: typeof methodItems[number][] = []
+        const methodsView = visualizeArray(methodItems, {
+            renderStyles: ['table'], renderOption: { props: ['id'] },
+            filterUtils: { equal: (value: number, expected: number) => value === expected },
+            filterItemMethods: {
+                artistIsFamous: item => item.artist === 'famous',
+                'idAbove(minimum: number) // Numeric threshold': (item, minimum: number) => {
+                    receivedItems.push(item)
+                    return item.id > minimum
+                },
+                'artist-known': item => item.artist === 'famous',
+                fail: () => { throw new Error('Item method failure') },
+            }
+        })
+        host.replaceChildren(methodsView)
+        const methodsInput = element<HTMLInputElement>(methodsView, '.uu-va-filter')
+        const typeMethod = (text: string, cursor = text.length) => {
+            methodsInput.value = text
+            methodsInput.setSelectionRange(cursor, cursor)
+            methodsInput.dispatchEvent(new Event('input', { bubbles: true }))
+        }
+        const enterMethod = () => methodsInput.dispatchEvent(new KeyboardEvent('keydown', {
+            key: 'Enter', bubbles: true, cancelable: true
+        }))
+        typeMethod('item.')
+        const methodOptions = Array.from(methodsView.querySelectorAll('.uu-suggestion-option'))
+        assert(methodOptions.map(option => option.textContent).join(',') === 'artistIsFamous,idAbove(minimum: number) // Numeric threshold,artist-known,fail,id,artist', 'Item methods precede properties and display original configuration keys')
+        assert(methodOptions.slice(0, 4).every(option => !!option.querySelector('.uu-va-filter-method-icon.fa-cube')), 'Methods display method icons')
+        assert(methodOptions.slice(4).every(option => !!option.querySelector('.uu-va-filter-property-icon.fa-wrench')), 'Properties display property icons')
+        typeMethod('item.minimum')
+        assert(methodsInput.getAttribute('aria-expanded') === 'false', 'Method matching uses names rather than signature parameters')
+        typeMethod('item.threshold')
+        assert(methodsInput.getAttribute('aria-expanded') === 'false', 'Method matching excludes display comments')
+        typeMethod('item.FAM')
+        enterMethod()
+        assert(methodsInput.value === 'item.artistIsFamous(', 'Item methods use case-insensitive substring completion')
+        assert(methodsView.querySelectorAll('.uu-va-table-row').length === 2, 'Accepting an item method leaves filtering uncommitted')
+        typeMethod('item.artistIsFamous()')
+        enterMethod()
+        assert(firstId(methodsView) === '2', 'Item methods are bound to the current row')
+        typeMethod('item.Above (1)', 'item.Above'.length)
+        enterMethod()
+        assert(methodsInput.value === 'item.idAbove(1)', 'Method completion preserves existing call arguments')
+        enterMethod()
+        assert(firstId(methodsView) === '2' && receivedItems[0] === methodItems[0] && receivedItems[1] === methodItems[1], 'Methods receive original frozen items followed by expression arguments')
+        typeMethod('item["artist-known"]() && util.equal(item.id, 2)')
+        enterMethod()
+        assert(firstId(methodsView) === '2', 'Bracket methods compose with utilities and ordinary property access')
+        typeMethod('item.art ("x")', 'item.art'.length)
+        const artistOption = Array.from(methodsView.querySelectorAll('.uu-suggestion-option')).find(option => option.textContent === 'artist')!
+        artistOption.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true }))
+        assert(methodsInput.value === 'item.artist ("x")', 'Property completion preserves following parentheses')
+        assert(methodItems.every(item => Object.keys(item).join(',') === 'id,artist'), 'Expression methods leave original data unchanged')
+        typeMethod('item.fail()')
+        enterMethod()
+        assert(methodsInput.classList.contains('uu-has-error'), 'Item method failures use the filter error indication')
+        for (const name of ['id', 'toString']) {
+            let conflict: unknown
+            try {
+                visualizeArray(methodItems, { filterItemMethods: { [`${name}() // Conflict`]: () => true } })
+            } catch (error) {
+                conflict = error
+            }
+            assert(conflict instanceof TypeError && conflict.message.includes(name), 'Method names conflicting with own or inherited properties are rejected')
+        }
+        const invalidFunctionDefinitions: Readonly<Record<string, () => boolean>>[] = [
+            { '() // Empty name': () => true },
+            { 'idAbove': () => true, 'idAbove(minimum: number)': () => false },
+        ]
+        for (const definitions of invalidFunctionDefinitions) {
+            for (const config of [{ filterItemMethods: definitions }, { filterUtils: definitions }]) {
+                let invalid: unknown
+                try {
+                    visualizeArray(methodItems, config)
+                } catch (error) {
+                    invalid = error
+                }
+                assert(invalid instanceof TypeError, 'Both registries reject empty and duplicate normalized function names')
+            }
+        }
+
+        const nestedView = visualizeArray([{ nested: { 'special key': 3 } }], {
+            renderStyles: ['table'], flattenNestedObjects: true
+        })
+        host.replaceChildren(nestedView)
+        const nestedInput = element<HTMLInputElement>(nestedView, '.uu-va-filter')
+        nestedInput.value = 'item.ecial'
+        nestedInput.dispatchEvent(new Event('input', { bubbles: true }))
+        nestedInput.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }))
+        assert(nestedInput.value === 'item.nested["special key"]', 'Substring completion matches nested special path segments')
+        nestedInput.value = 'util.'
+        nestedInput.dispatchEvent(new Event('input', { bubbles: true }))
+        assert(nestedInput.getAttribute('aria-expanded') === 'false', 'Views without supplied utilities offer no utility suggestions')
+
+        const loadedView = visualizeArray<{ id: number, extra?: string }>([{ id: 1 }], {
+            renderStyles: ['table'], loadMore: async () => [{ id: 2, extra: 'loaded' }]
+        })
+        host.replaceChildren(loadedView)
+        element(loadedView, '.uu-va-load-more').click()
+        await tick()
+        const loadedInput = element<HTMLInputElement>(loadedView, '.uu-va-filter')
+        loadedInput.value = 'item.extra'
+        loadedInput.dispatchEvent(new Event('input', { bubbles: true }))
+        assert(element(loadedView, '.uu-suggestion-option').textContent === 'extra', 'Loading more data refreshes completion properties')
         return { passed: checks }
     } finally {
         host.remove()

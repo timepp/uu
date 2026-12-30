@@ -44,6 +44,24 @@ export function runPagerKeyboardTests() {
         dialog.close()
         dialog.remove()
 
+        const bottomPager = pager.createView()
+        first.appendChild(bottomPager)
+        const bottomNext = bottomPager.querySelector<HTMLButtonElement>('.uu-pager-next')!
+        const bottomStatus = bottomPager.querySelector<HTMLElement>('.uu-pager-status')!
+        bottomNext.click()
+        assert(pager.currentPage === 1 && pager.pageText.textContent === '2 / 4' && bottomStatus.textContent === '2 / 4', 'Both pager views share the current page')
+        press(document.body, '=')
+        assert(pager.currentPage === 2, 'Synchronized pager views handle a shortcut once')
+        pager.lastBtn.click()
+        assert(bottomNext.disabled && bottomNext.classList.contains('uu-is-disabled'), 'Both pager views disable next on the last page')
+        pager.setTotalItems(5)
+        pager.setPageSize(2)
+        pager.refreshCurrentPage()
+        assert(bottomStatus.textContent === '3 / 3' && bottomPager.querySelector('.uu-pager-size')!.textContent === pager.pageSizeCtrl.textContent, 'Both pager views reflect total and page size changes')
+        pager.setTotalItems(12)
+        pager.setPageSize(3)
+        pager.gotoPage(0)
+
         const second = document.createElement('div')
         second.className = 'uu-va'
         host.appendChild(second)

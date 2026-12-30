@@ -1,6 +1,9 @@
 import { createElement } from './uu-dom.ts'
 import { prompt } from './uu-input.ts'
 
+type PagerControls = Pick<Pager, 'toolbar' | 'firstBtn' | 'privBtn' | 'nextBtn' | 'lastBtn' | 'pageText' | 'pageSizeCtrl'>
+const pagerOwners = new WeakMap<HTMLElement, Pager>()
+
 export function enablePagerKeyboardNavigation(container: HTMLElement): () => void {
     const document = container.ownerDocument
     const onKeyDown = (event: KeyboardEvent) => {
@@ -19,8 +22,9 @@ export function enablePagerKeyboardNavigation(container: HTMLElement): () => voi
         const view = target instanceof Element ? target.closest('.uu-va') : null
         if (view && !container.contains(view)) return
         const scope = view || container
-        const pagers = Array.from(scope.querySelectorAll<HTMLElement>('.uu-pager'))
+        const visiblePagers = Array.from(scope.querySelectorAll<HTMLElement>('.uu-pager'))
             .filter(pager => pager.getClientRects().length > 0 && getComputedStyle(pager).visibility !== 'hidden')
+        const pagers = [...new Map(visiblePagers.map(pager => [pagerOwners.get(pager) ?? pager, pager])).values()]
         if (pagers.length !== 1) return
         const selector = event.key === '=' ? '.uu-pager-next' : '.uu-pager-prev'
         const button = pagers[0].querySelector<HTMLButtonElement>(selector)
@@ -42,25 +46,38 @@ export class Pager {
     pageText: HTMLElement
     pageSizeCtrl: HTMLElement
     currentPage = 0
+    private views: PagerControls[] = []
 
     constructor(private totalItems: number, private pageSize: number, private onPageChange: (pageIndex: number, pageSize: number) => void) {
-        this.toolbar = createElement(null, 'div', ['uu-pager', 'input-group', 'w-auto', 'flex-shrink-0'])
+        const controls = this.createControls()
+        this.toolbar = controls.toolbar
+        this.firstBtn = controls.firstBtn
+        this.privBtn = controls.privBtn
+        this.nextBtn = controls.nextBtn
+        this.lastBtn = controls.lastBtn
+        this.pageText = controls.pageText
+        this.pageSizeCtrl = controls.pageSizeCtrl
+        this.updateUI()
+    }
+
+    private createControls(): PagerControls {
+        const toolbar = createElement(null, 'div', ['uu-pager', 'input-group', 'w-auto', 'flex-shrink-0'])
         const btnClass = ['btn', 'btn-secondary']
-        this.firstBtn = createElement(this.toolbar, 'button', ['uu-btn', 'uu-pager-first', ...btnClass], '<<')
-        this.privBtn = createElement(this.toolbar, 'button', ['uu-btn', 'uu-pager-prev', ...btnClass], '<')
-        this.pageText = createElement(this.toolbar, 'button', ['uu-btn', 'uu-pager-status', 'btn', 'btn-secondary'], '1 / 1')
-        this.pageSizeCtrl = createElement(this.toolbar, 'span', ['uu-pager-size', 'btn', 'btn-secondary'], '[20]')
-        this.nextBtn = createElement(this.toolbar, 'button', ['uu-btn', 'uu-pager-next', ...btnClass], '>')
-        this.lastBtn = createElement(this.toolbar, 'button', ['uu-btn', 'uu-pager-last', ...btnClass], '>>')
-        this.firstBtn.onclick = () => this.gotoPage(0)
-        this.privBtn.onclick = () => this.gotoPage(this.currentPage - 1)
-        this.nextBtn.onclick = () => this.gotoPage(this.currentPage + 1)
-        this.lastBtn.onclick = () => this.gotoPage(Infinity)
-        this.pageText.onclick = async () => {
+        const firstBtn = createElement(toolbar, 'button', ['uu-btn', 'uu-pager-first', ...btnClass], '<<')
+        const privBtn = createElement(toolbar, 'button', ['uu-btn', 'uu-pager-prev', ...btnClass], '<')
+        const pageText = createElement(toolbar, 'button', ['uu-btn', 'uu-pager-status', 'btn', 'btn-secondary'], '1 / 1')
+        const pageSizeCtrl = createElement(toolbar, 'span', ['uu-pager-size', 'btn', 'btn-secondary'], '[20]')
+        const nextBtn = createElement(toolbar, 'button', ['uu-btn', 'uu-pager-next', ...btnClass], '>')
+        const lastBtn = createElement(toolbar, 'button', ['uu-btn', 'uu-pager-last', ...btnClass], '>>')
+        firstBtn.onclick = () => this.gotoPage(0)
+        privBtn.onclick = () => this.gotoPage(this.currentPage - 1)
+        nextBtn.onclick = () => this.gotoPage(this.currentPage + 1)
+        lastBtn.onclick = () => this.gotoPage(Infinity)
+        pageText.onclick = async () => {
             const page = await prompt('Go to Page', 'Enter page number', `${this.currentPage + 1}`)
             if (page) this.gotoPage(Number(page) - 1)
         }
-        this.pageSizeCtrl.onclick = async () => {
+        pageSizeCtrl.onclick = async () => {
             const size = await prompt('Page Size', 'Enter number of items per page (enter 0 or negative number to disable paging)', `${this.pageSize}`)
             if (size) {
                 const parsedSize = parseInt(size)
@@ -70,7 +87,10 @@ export class Pager {
                 }
             }
         }
-        this.updateUI()
+        const controls = { toolbar, firstBtn, privBtn, nextBtn, lastBtn, pageText, pageSizeCtrl }
+        this.views.push(controls)
+        pagerOwners.set(toolbar, this)
+        return controls
     }
 
     setPageSize(pageSize: number) {
@@ -89,14 +109,16 @@ export class Pager {
 
     private updateUI() {
         const totalPages = Math.max(1, Math.ceil(this.totalItems / this.pageSize))
-        this.pageText.textContent = `${this.currentPage + 1} / ${totalPages}`
-        this.pageSizeCtrl.textContent = `📄 ${this.pageSize === Infinity ? '' : this.pageSize}`
-        this.privBtn.disabled = this.currentPage <= 0
-        this.firstBtn.disabled = this.currentPage <= 0
-        this.nextBtn.disabled = this.currentPage >= totalPages - 1
-        this.lastBtn.disabled = this.currentPage >= totalPages - 1
-        for (const button of [this.firstBtn, this.privBtn, this.nextBtn, this.lastBtn]) {
-            button.classList.toggle('uu-is-disabled', button.disabled)
+        for (const view of this.views) {
+            view.pageText.textContent = `${this.currentPage + 1} / ${totalPages}`
+            view.pageSizeCtrl.textContent = `📄 ${this.pageSize === Infinity ? '' : this.pageSize}`
+            view.privBtn.disabled = this.currentPage <= 0
+            view.firstBtn.disabled = this.currentPage <= 0
+            view.nextBtn.disabled = this.currentPage >= totalPages - 1
+            view.lastBtn.disabled = this.currentPage >= totalPages - 1
+            for (const button of [view.firstBtn, view.privBtn, view.nextBtn, view.lastBtn]) {
+                button.classList.toggle('uu-is-disabled', button.disabled)
+            }
         }
     }
 
@@ -115,5 +137,11 @@ export class Pager {
 
     getElement(): HTMLElement {
         return this.toolbar
+    }
+
+    createView(): HTMLElement {
+        const controls = this.createControls()
+        this.updateUI()
+        return controls.toolbar
     }
 }

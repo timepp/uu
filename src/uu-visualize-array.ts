@@ -16,6 +16,7 @@ import { Pager } from './uu-pager.ts'
 import { prompt } from './uu-input.ts'
 import { showSelection } from './uu-selection.ts'
 import { PropertyFilter } from './uu-propfilter.ts'
+import { createSuggestionEditControl } from './uu-suggestion-edit.ts'
 import { DraggableSortedContainer } from './uu-dnd.ts'
 import { withUI } from './uu-progress.ts'
 import { registerDomResource } from './uu-runtime-state.ts'
@@ -119,8 +120,14 @@ export type VisualizeConfig<T extends object> = {
     // dataIndex is the zero-based index in the original array.
     getSortingValue?: (item: T, prop: string, dataIndex: number) => string | number | undefined
 
-    // initial filter string, if not present, no filtering is applied
+    // Initial text search or JavaScript expression using explicit item or util access.
     filter: string
+
+    // Keys supply function names and optional display signatures, available through util.
+    filterUtils: Readonly<Record<string, (...args: never[]) => unknown>>
+
+    // Keys supply method names and optional display signatures; the first argument is the original item.
+    filterItemMethods: Readonly<Record<string, (item: T, ...args: never[]) => unknown>>
 
     // Recommended property filter rows for a new view; saved settings take precedence.
     // Providing nonempty defaults also initially expands the property filter panel.
@@ -129,7 +136,7 @@ export type VisualizeConfig<T extends object> = {
     // item filter, used to filter items given the filter string
     // the default filter will do a deep search on all properties of the item
     // It's recommended to provide a custom filter for better performance, if there are many large items
-    // Custom filter will be disabled when the filter string is exception
+    // Custom filter is used for text searches; expressions use item and util.
     itemFilter: (item: T, filter: string) => boolean | undefined
     // If not empty, view, filter, sort, column and paging settings are saved to local storage.
     stateKey: string
@@ -232,9 +239,44 @@ function ensureSelectionStyles() {
     registerDomResource(style, 'uu-visualize-array', 'style', `#${styleId}`, 'array-selection-styles')
 }
 
+function parseFilterFunctions<F extends (...args: never[]) => unknown>(
+    definitions: Readonly<Record<string, F>> | undefined,
+    kind: 'item method' | 'utility'
+) {
+    const functions = new Map<string, { label: string, fn: F }>()
+    for (const [label, fn] of Object.entries<F>(definitions ?? {})) {
+        const name = label.split('(', 1)[0].trim()
+        if (!name) throw new TypeError(`Filter ${kind} name must not be empty`)
+        if (functions.has(name)) throw new TypeError(`Duplicate filter ${kind} "${name}"`)
+        functions.set(name, { label, fn })
+    }
+    return functions
+}
+
 export function visualizeArray<T extends object>(arr: T[], cfg: Partial<VisualizeConfig<T>> = {}): HTMLDivElement {
     if (arr.length === 0) {
         return createElement(null, 'div', ['uu-va', 'uu-va-empty', 'uu-is-empty', 'alert', 'alert-info', 'mb-0'], 'Data is empty.')
+    }
+    const filterItemMethods = parseFilterFunctions(cfg.filterItemMethods, 'item method')
+    const filterUtilityFunctions = parseFilterFunctions(cfg.filterUtils, 'utility')
+    const filterUtils = Object.fromEntries([...filterUtilityFunctions].map(([name, { fn }]) => [name, fn]))
+    function validateFilterItemMethods(items: readonly T[]) {
+        for (const name of filterItemMethods.keys()) {
+            if (items.some(item => name in item)) {
+                throw new TypeError(`Filter item method "${name}" conflicts with a data property`)
+            }
+        }
+    }
+    validateFilterItemMethods(arr)
+
+    function getFilterItem(item: T): T {
+        if (filterItemMethods.size === 0) return item
+        const methods = new Map([...filterItemMethods].map(([name, { fn }]) =>
+            [name, fn.bind(undefined, item)] as const))
+        return new Proxy(item, {
+            get: (target, property) => typeof property === 'string' && methods.has(property)
+                ? methods.get(property) : Reflect.get(target, property, target)
+        })
     }
     ensureSelectionStyles()
 
@@ -834,7 +876,70 @@ export function visualizeArray<T extends object>(arr: T[], cfg: Partial<Visualiz
         type: 'button', title: 'Sort history', ariaLabel: 'Sort history', ariaHasPopup: 'menu'
     })
     const igFiler = createElement(toolbar, 'div', ['uu-va-filter-group', 'input-group', 'flex-grow-1'])
-    const filter = createElement(igFiler, 'input', ['uu-va-filter', 'form-control'], '')
+    const filter = createElement(igFiler, 'input', ['uu-va-filter', 'form-control'], '', {
+        flex: '1 1 auto', width: '1%', minWidth: '0',
+        borderTopRightRadius: '0', borderBottomRightRadius: '0'
+    }, { spellcheck: false })
+    const filterCandidates: string[] = []
+    const filterSuggestions = new Map<string, { name: string, label: string }>()
+    const propertyAccess = (name: string) => /^[$_\p{ID_Start}][$\u200c\u200d\p{ID_Continue}]*$/u.test(name)
+        ? `.${name}` : `[${JSON.stringify(name)}]`
+    function addFilterFunctions(namespace: 'item' | 'util', functions: ReadonlyMap<string, { label: string }>) {
+        for (const [name, { label }] of functions) {
+            const expression = `${namespace}${propertyAccess(name)}(`
+            filterCandidates.push(expression)
+            filterSuggestions.set(expression, { name, label })
+        }
+    }
+    function updateFilterCandidates() {
+        filterCandidates.length = 0
+        filterSuggestions.clear()
+        addFilterFunctions('item', filterItemMethods)
+        for (const prop of tu.dataProperties(arr, cfg.flattenNestedObjects)) {
+            const segments = cfg.flattenNestedObjects ? prop.match(/\["(?:\\.|[^"\\])*"\]|[^.[\]]+/g) || [] : [prop]
+            const expression = 'item' + segments.map(segment => {
+                if (cfg.flattenNestedObjects && segment.startsWith('[')) return segment
+                return propertyAccess(segment)
+            }).join('')
+            filterCandidates.push(expression)
+            filterSuggestions.set(expression, { name: prop, label: prop })
+        }
+        addFilterFunctions('util', filterUtilityFunctions)
+    }
+    updateFilterCandidates()
+    createSuggestionEditControl(filterCandidates, (context, candidates) => {
+        const dot = context.indexOf('.')
+        const namespace = context.slice(0, dot)
+        const query = context.slice(dot + 1).toLowerCase()
+        return candidates.filter(candidate =>
+            (candidate.startsWith(`${namespace}.`) || candidate.startsWith(`${namespace}[`))
+            && filterSuggestions.get(candidate)!.name.toLowerCase().includes(query))
+    }, {
+        input: filter,
+        excludeSelected: false,
+        getContext: (text, cursor, suggestion) => {
+            const match = /(?<![$\p{ID_Continue}.])(item|util)\.([$\p{ID_Continue}.]*)$/u.exec(text.slice(0, cursor))
+            if (!match) return undefined
+            const suffix = text.slice(cursor).match(/^[$\p{ID_Continue}.]*/u)![0]
+            let end = cursor + suffix.length
+            if (suggestion?.endsWith('(')) end += text.slice(end).match(/^\s*\(/)?.[0].length ?? 0
+            return { start: match.index, end, text: match[0] }
+        },
+        renderSuggestion: suggestion => {
+            const isMethod = suggestion.endsWith('(')
+            const row = createElement(null, 'div', ['d-flex', 'align-items-center'], '', { gap: '6px' })
+            const icon = fa(isMethod ? 'fa-cube' : 'fa-wrench')
+            icon.classList.add(isMethod ? 'uu-va-filter-method-icon' : 'uu-va-filter-property-icon')
+            icon.style.color = isMethod ? '#9b59b6' : '#3879b5'
+            icon.style.width = '16px'
+            icon.style.flexShrink = '0'
+            icon.style.textAlign = 'center'
+            icon.setAttribute('aria-hidden', 'true')
+            row.appendChild(icon)
+            createElement(row, 'span', [], filterSuggestions.get(suggestion)!.label, { minWidth: '0', overflowWrap: 'anywhere' })
+            return row
+        }
+    })
     const filterHint = createElement(igFiler, 'span', ['uu-va-filter-toggle', 'input-group-text'], fa('fa-filter'))
     const counts = createElement(igFiler, 'span', ['uu-va-count', 'input-group-text'], '20 / 100')
     const pagerPlaceholder = createElement(toolbar, 'div', ['uu-va-pager'])
@@ -843,6 +948,10 @@ export function visualizeArray<T extends object>(arr: T[], cfg: Partial<Visualiz
     const propertyFilterArea = createElement(view, 'div', ['uu-va-pf', 'mb-1'], '', { display: state.propertyFilterExpanded ? '' : 'none' })
     propertyFilterArea.classList.toggle('uu-is-active', state.propertyFilterExpanded)
     const dataContainer = createElement(view, 'div', ['uu-va-data'])
+    const footer = createElement(view, 'div', ['uu-va-footer', 'd-flex', 'justify-content-end', 'mt-2'])
+    const bottomPagerElem = pager.createView()
+    bottomPagerElem.classList.add('uu-va-pager')
+    footer.appendChild(bottomPagerElem)
 
     const propertyFilter = new PropertyFilter<T>(propertyFilterArea, allData.map(v => v.item), cfg.stateKey ? `${cfg.stateKey}:property-filter` : '', {
         initialProperties: cfg.initialFilterProps,
@@ -882,16 +991,18 @@ export function visualizeArray<T extends object>(arr: T[], cfg: Partial<Visualiz
         if (s === '') {
             textFilteredData = allData
         } else {
-            const isExpr = /[><]|===?|!==?|&&|\|\||\.\w+\(/.test(s)
+            const isExpr = /\b(?:item|util)(?:\.|\[)/.test(s)
             if (isExpr) {
                 // advanced filter, we compile this as a function
-                const funcCode = `with (item) { return (${s}) }`
+                const funcCode = `"use strict"; return (${s})`
                 try {
-                    const filterFunc = new Function('item', funcCode) as (item: T) => boolean
+                    const filterFunc = new Function('item', 'util', funcCode) as (item: T, util: typeof filterUtils) => unknown
                     textFilteredData = allData.filter(v => {
                         try {
-                            return filterFunc(v.item)
+                            return filterFunc(getFilterItem(v.item), filterUtils)
                         } catch (e) {
+                            if (!hasFilterError) console.error('invalid filter expression', e)
+                            hasFilterError = true
                             return false
                         }
                     })
@@ -1156,7 +1267,7 @@ export function visualizeArray<T extends object>(arr: T[], cfg: Partial<Visualiz
     }
 
     filter.addEventListener('keydown', (e) => {
-        if (e.key === 'Enter' && !e.shiftKey) {
+        if (!e.defaultPrevented && !e.isComposing && e.keyCode !== 229 && e.key === 'Enter' && !e.shiftKey) {
             const v = filter.value
             state.filter = v
             applyFilterAndSort()
@@ -1246,12 +1357,14 @@ export function visualizeArray<T extends object>(arr: T[], cfg: Partial<Visualiz
             try {
                 const moreData = await withUI(() => cfg.loadMore!(), 'Loading more data...')
                 if (moreData && moreData.length > 0) {
+                    validateFilterItemMethods(moreData)
                     // Update arr with new data
                     arr.push(...moreData)
                     // Recreate allData and reapply filters
                     allData.length = 0
                     arr.forEach((item, index) => allData.push({ item, index }));
                     ({ allPropsWithRaw, meaningfulPropsWithRaw } = calculateProps());
+                    updateFilterCandidates()
                     applyFilterAndSort()
                 } else {
                     loadMoreBtn.disabled = true

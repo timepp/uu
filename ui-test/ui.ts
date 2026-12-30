@@ -88,7 +88,8 @@ function createShowcase() {
     const guide = uu.createElement(root, 'ul', ['small'])
     for (const text of [
         'Filter category, status, shipping.region, and tags. Ctrl-click adds values; All clears a row. Hidden columns can still filter.',
-        'Try text search "eco", or expressions: price > 50 && featured, shipping.region === "North", tags.includes("gift"). Press Enter to apply.',
+        'Try text search "eco", or expressions: item.price > 50 && item.featured, item.shipping.region === "North", item.tags.includes("gift"). Press Enter to apply.',
+        'Type item. to complete properties and isAvailable()/priceAbove(), or util. for contains(), inRange(), and hasAny(). Both match any part of a name. Try the filter examples below.',
         'Switch table / tile / wall; click sortable headers, choose columns, change page size, or open Charts for price, rating, dates, booleans, and colors.',
         'Select items with checkboxes or Ctrl-click. The options menu offers edit, comparison, selection summaries, and JSON export. Edits last until page reload. Hover and press F to open it; use Sort for random ordering.',
         'Select description to try folded text, currency to see a uniform field, and ["shipping.region"] to contrast a literal dotted key with shipping.region.',
@@ -107,6 +108,14 @@ function createShowcase() {
     feedback.setAttribute('role', 'status')
     feedback.setAttribute('aria-live', 'polite')
     const host = uu.createElement(root, 'div', ['uu-demo-view'])
+    const filterUtils = {
+        'contains(text: string, keyword: string) // Case-insensitive search': (text: string, keyword: string) =>
+            text.toLowerCase().includes(keyword.toLowerCase()),
+        'inRange(value: number, min: number, max: number) // Inclusive bounds': (value: number, min: number, max: number) =>
+            value >= min && value <= max,
+        'hasAny(values: string[], ...choices: string[]) // Match any tag': (values: string[], ...choices: string[]) =>
+            choices.some(choice => values.includes(choice)),
+    }
     const stateKey = 'uu-feature-demo'
     const imageUrls = new Map<string, string>()
     function imageUrl(item: DemoItem) {
@@ -125,6 +134,11 @@ function createShowcase() {
             flattenNestedObjects: true,
             initialFilterProps: ['category', 'status', 'shipping.region', 'tags'],
             stringFoldThreshold: 70,
+            filterUtils,
+            filterItemMethods: {
+                isAvailable: item => item.stock > 0 && item.status !== 'archived',
+                'priceAbove(minimum: number) // Minimum price (exclusive)': (item, minimum: number) => item.price > minimum,
+            },
             sortBy: [{ prop: 'status', order: 'asc' }, { prop: 'price', order: 'desc' }],
             getSortingValue: (item, prop) => prop === 'status'
                 ? ['active', 'low-stock', 'draft', 'archived'].indexOf(item.status)
@@ -201,6 +215,23 @@ function createShowcase() {
         feedback.textContent = 'Demo settings reset.'
         render()
     })
+    const examples = uu.createElement(null, 'div', ['d-flex', 'flex-wrap', 'gap-2', 'my-2'])
+    host.before(examples)
+    for (const expression of [
+        'util.contains(item.name, "lamp")',
+        'util.inRange(item.price, 25, 100)',
+        'util.hasAny(item.tags, "eco", "gift")',
+        'item.isAvailable()',
+        'item.priceAbove(100)',
+    ]) {
+        uu.createButton(examples, ['btn-outline-secondary', 'btn-sm'], expression, () => {
+            const input = host.querySelector<HTMLInputElement>('.uu-va-filter')!
+            input.value = expression
+            input.dispatchEvent(new Event('input', { bubbles: true }))
+            input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }))
+            input.focus()
+        })
+    }
     render()
     return root
 }

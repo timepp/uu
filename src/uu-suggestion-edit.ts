@@ -3,7 +3,7 @@ import { registerDomResource, registerModule } from './uu-runtime-state.ts'
 
 export type SuggestionFunction = (context: string, candidates: string[]) => string[]
 export type SuggestionContext = { start: number, end: number, text: string }
-export type SuggestionContextFunction = (text: string, cursor: number) => SuggestionContext
+export type SuggestionContextFunction = (text: string, cursor: number, suggestion?: string) => SuggestionContext | undefined
 
 export type SuggestionEditOptions = {
     separator?: string
@@ -11,6 +11,7 @@ export type SuggestionEditOptions = {
     excludeSelected?: boolean
     input?: HTMLInputElement
     allowCreate?: boolean
+    renderSuggestion?: (suggestion: string) => string | HTMLElement
 }
 
 export type SuggestionEditControl = {
@@ -44,14 +45,15 @@ export function createSuggestionEditControl(
     input.setAttribute('aria-controls', popup.id)
     const listeners = new AbortController()
     const listenerOptions = { signal: listeners.signal }
+    let positionListeners: AbortController | undefined
     let blurTimer: ReturnType<typeof setTimeout> | undefined
     let suggestions: string[] = []
     let selectedIndex = 0
     let composing = false
     const separator = options.separator || ';'
-    const getContext = () => {
+    const getContext = (suggestion?: string) => {
         const cursor = input.selectionStart ?? input.value.length
-        if (options.getContext) return options.getContext(input.value, cursor)
+        if (options.getContext) return options.getContext(input.value, cursor, suggestion)
         const previousSeparator = cursor === 0 ? -1 : input.value.lastIndexOf(separator, cursor - 1)
         const start = previousSeparator < 0 ? 0 : previousSeparator + separator.length
         const nextSeparator = input.value.indexOf(separator, cursor)
@@ -59,12 +61,15 @@ export function createSuggestionEditControl(
         return { start, end, text: input.value.slice(start, end).trim() }
     }
     const close = () => {
+        positionListeners?.abort()
+        positionListeners = undefined
         popup.hidden = true
         input.setAttribute('aria-expanded', 'false')
         input.removeAttribute('aria-activedescendant')
     }
     const select = (suggestion: string, trigger: string) => {
-        const context = getContext()
+        const context = getContext(suggestion)
+        if (!context) return
         input.value = input.value.slice(0, context.start) + suggestion + input.value.slice(context.end)
         const cursor = context.start + suggestion.length
         input.setSelectionRange(cursor, cursor)
@@ -91,7 +96,7 @@ export function createSuggestionEditControl(
             const classes = ['uu-suggestion-option', 'list-group-item', 'list-group-item-action', 'py-1', 'px-2']
             if (index === selectedIndex) classes.push('active')
             const label = options.allowCreate && !candidates.includes(suggestion) ? `Add "${suggestion}"` : suggestion
-            const option = createElement(popup, 'div', classes, label, { cursor: 'default' }, {
+            const option = createElement(popup, 'div', classes, options.renderSuggestion?.(suggestion) ?? label, { cursor: 'default' }, {
                 id: `${popup.id}-${index}`, role: 'option', ariaSelected: `${index === selectedIndex}`
             })
             option.addEventListener('mousedown', event => {
@@ -100,9 +105,14 @@ export function createSuggestionEditControl(
             })
         })
         popup.hidden = suggestions.length === 0
+        if (popup.hidden) return close()
+        if (!positionListeners) {
+            positionListeners = new AbortController()
+            input.ownerDocument.addEventListener('scroll', position, { signal: positionListeners.signal, capture: true })
+            input.ownerDocument.defaultView?.addEventListener('resize', position, { signal: positionListeners.signal })
+        }
         input.setAttribute('aria-expanded', `${suggestions.length > 0}`)
-        if (popup.hidden) input.removeAttribute('aria-activedescendant')
-        else input.setAttribute('aria-activedescendant', `${popup.id}-${selectedIndex}`)
+        input.setAttribute('aria-activedescendant', `${popup.id}-${selectedIndex}`)
         position()
         popup.querySelector('.active')?.scrollIntoView({ block: 'nearest' })
     }
@@ -110,7 +120,7 @@ export function createSuggestionEditControl(
         if (blurTimer !== undefined) clearTimeout(blurTimer)
         if (composing) return close()
         const context = getContext()
-        if (!context.text) {
+        if (!context?.text) {
             suggestions = []
             close()
             return
@@ -160,13 +170,11 @@ export function createSuggestionEditControl(
             close()
         }
     }, listenerOptions)
-    input.ownerDocument.addEventListener('scroll', position, { ...listenerOptions, capture: true })
-    input.ownerDocument.defaultView?.addEventListener('resize', position, listenerOptions)
-
     return {
         element, input,
         dispose: () => {
             listeners.abort()
+            close()
             if (blurTimer !== undefined) clearTimeout(blurTimer)
             popup.remove()
             for (const [name, value] of originalAttributes) {

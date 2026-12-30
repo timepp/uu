@@ -81,6 +81,11 @@ The default separator is `;`, and already selected values are excluded.
 Use `getContext(text, cursor)` to return `{ start, end, text }` for expression
 completion, `excludeSelected: false` to retain selected candidates, and
 `allowCreate: true` to offer a new value. Pass `input` to enhance an existing input.
+Return `undefined` from `getContext` to suppress completion outside its trigger.
+When accepting a candidate, `getContext` also receives the chosen suggestion as
+its third argument, allowing the replacement range to include existing call syntax.
+Use `renderSuggestion(suggestion)` to customize each option's display while
+preserving its insertion value.
 
 ```typescript
 const suggest = (text: string, candidates: string[]) =>
@@ -136,7 +141,8 @@ const disableShortcuts = uu.enablePagerKeyboardNavigation(container)
 ```
 
 `=` advances and `-` goes back. A single visible pager in the container can be
-controlled from anywhere on the page. With multiple pagers, keys originating
+controlled from anywhere on the page. Synchronized views of one pager count as
+one pager. With multiple pagers, keys originating
 inside a `uu-va` view affect that view's pager; ambiguous targets retain normal
 key handling. Editable fields, IME composition, modified keys, disabled page
 buttons, and open dialogs retain their own handling. Enable once per container
@@ -222,6 +228,69 @@ scrollable selected fields.
 Select products in the showcase and choose **edit** from the options menu to
 try batch editing. Confirmed edits update the displayed data and survive view
 recreation (including already loaded products), but reset on page reload.
+
+`visualizeArray()` shows synchronized paging controls in the toolbar and below
+the data, with the bottom controls aligned to the right.
+
+The text filter accepts text searches and JavaScript expressions with explicit
+property access, such as `item.price > 100` or `item.enabled`. Typing `item.`
+opens property completion displaying property names. The text after `item.`
+matches any position in a property name, case-insensitively. Candidates
+include all data properties, including hidden columns and properties found only
+in later items, and refresh when more data is loaded. With
+`flattenNestedObjects: true`, completion includes nested paths. Special property
+names are inserted using bracket notation. Enter or Tab accepts a completion;
+Enter with the popup closed applies the filter.
+
+Pass `filterUtils` to expose helper functions through `util`:
+
+```typescript
+uu.visualizeArray(items, {
+    filterUtils: {
+        'contains(text: string, keyword: string) // Case-insensitive search': (text: string, keyword: string) =>
+            text.toLowerCase().includes(keyword.toLowerCase()),
+        inRange: (value: number, min: number, max: number) =>
+            value >= min && value <= max,
+    },
+    filter: 'util.contains(item.name, "lamp") && util.inRange(item.price, 25, 100)',
+})
+```
+
+Typing `util.` completes the supplied function names, matching any position
+case-insensitively. Candidates display the complete configuration key; accepting one inserts
+`util.name(` and leaves the cursor ready for arguments. Property completion
+remains available inside calls. Expressions are identified by explicit `item`
+or `util` access using dots or brackets; other input uses text search. Utility
+errors use the filter's error indication. The Feature Showcase includes
+`contains`, `inRange`, and `hasAny` with clickable filter examples.
+
+Pass `filterItemMethods` to add business methods to `item` in filter expressions:
+
+```typescript
+uu.visualizeArray(items, {
+    filterItemMethods: {
+        artistIsFamous: item => famousArtists.has(item.artist),
+        'priceAbove(minimum: number) // Minimum price (exclusive)': (item, minimum: number) => item.price > minimum,
+    },
+    filter: 'item.artistIsFamous() && item.priceAbove(100)',
+})
+```
+
+Both `filterUtils` and `filterItemMethods` share name parsing and validation.
+Keys can be plain names or display signatures with comments. The trimmed text
+before the first `(` is the callable method name; the complete key is displayed
+in suggestions. Signatures describe arguments, and the supplied function handles
+them. Both registries reject empty and duplicate callable names. Each item method
+receives the original item followed by its expression arguments.
+Expression evaluation uses a proxy to expose these methods; rendering,
+sorting, and selection callbacks retain the original objects. Method names must be distinct
+from own and inherited data properties, including properties in newly loaded
+items. Empty names, duplicate callable names, and property conflicts raise an error.
+Typing `item.` completes methods before properties, with purple method icons and
+blue property icons. Matching uses callable names, and method completion inserts
+`item.name(`. Special method names
+use bracket notation. Method failures use the filter's error indication.
+The Feature Showcase includes `isAvailable()` and `priceAbove(minimum)` examples.
 
 `visualizeArray()` renders a data snapshot. When the data changes, create a new
 view and replace the old element. Reuse the same `stateKey` to restore the

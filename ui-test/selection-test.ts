@@ -380,7 +380,7 @@ export async function runSelectionTests() {
         await action(view, 'Clear Selection')
         checkbox(rows(view)[1]).click()
         const filter = element<HTMLInputElement>(view, '.uu-va-filter')
-        filter.value = 'group === "y"'
+        filter.value = 'item.group === "y"'
         filter.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }))
         await action(view, 'Select All')
         await action(view, 'Batch')
@@ -445,7 +445,7 @@ export async function runSelectionTests() {
             hideUniformProps: false,
             renderOption: { props: ['same', 'id'] },
             pageSize: 1,
-            filter: 'id === 1',
+            filter: 'item.id === 1',
         })
         host.replaceChildren(view)
         await action(view, 'Select Props')
