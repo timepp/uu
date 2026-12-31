@@ -40,14 +40,18 @@ export async function runStateTests() {
 
     const tick = () => new Promise<void>(resolve => setTimeout(resolve, 0))
 
+    async function chooseOption(view: HTMLElement, name: string) {
+        element(view, '.uu-va-options').click()
+        await tick()
+        const action = Array.from(document.querySelectorAll<HTMLElement>('.uu-dropdown-item'))
+            .find(item => item.textContent === name)
+        if (!action) throw new Error(`Missing option: ${name}`)
+        action.click()
+    }
+
     async function setSize(view: HTMLElement, size: string, menu = false) {
         if (menu) {
-            element(view, '.uu-va-options').click()
-            await tick()
-            const action = Array.from(document.querySelectorAll<HTMLElement>('.uu-dropdown-item'))
-                .find(item => item.textContent === 'Change Page Size')
-            if (!action) throw new Error('Missing page size action')
-            action.click()
+            await chooseOption(view, 'Change Page Size')
         } else {
             element(view, '.uu-pager-size').click()
         }
@@ -58,10 +62,33 @@ export async function runStateTests() {
     }
 
     try {
-        let view = create()
+        let view = create(items, { renderStyles: ['table', 'tile'] })
         element(view, '.uu-pager-next').click()
         element(view, '.uu-pager-next').click()
+        const row = element(view, '.uu-va-table-row')
+        const checkbox = element<HTMLInputElement>(row, '.uu-va-select-checkbox')
+        checkbox.click()
+        await chooseOption(view, 'Move View Toolbar Inline')
+        const controls = element(view, '.uu-va-view-toolbar')
+        const dataToolbar = element(view, '.uu-va-data-toolbar')
+        assert(controls.previousElementSibling === dataToolbar && controls.nextElementSibling === element(view, '.uu-va-options'), 'Inline view controls follow the filter and precede Options')
+        view.style.width = 'max-content'
+        const filterHeight = element(view, '.uu-va-filter-group').offsetHeight
+        assert(controls.offsetHeight === filterHeight, 'Inline view toolbar including its frame matches the filter height')
+        view.style.removeProperty('width')
+        const accent = () => getComputedStyle(element(view, '.uu-va-view .uu-is-active')).backgroundColor
+        const tableAccent = accent()
+        const viewHint = element(controls, '.uu-va-view-hint')
+        assert(getComputedStyle(viewHint).color === tableAccent, 'View hint matches the active table button')
+        assert(element(view, '.uu-va-table-row') === row && checkbox.checked, 'Changing layout keeps the rendered page and selection')
+        element(view, '.uu-va-view button:last-child').click()
+        assert(accent() !== tableAccent && getComputedStyle(viewHint).color === accent(), 'View hint follows the active view accent')
+        element(view, '.uu-va-view button:first-child').click()
         view = create()
+        assert(getComputedStyle(element(view, '.uu-va-toolbar')).flexDirection === 'row', 'Recreation restores side-by-side toolbars')
+        await chooseOption(view, 'Move View Toolbar Below')
+        assert(element(view, '.uu-va-data-toolbar').lastElementChild === element(view, '.uu-va-options'), 'Stacked layout keeps Options at the end of the data row')
+        assert(getComputedStyle(element(view, '.uu-va-toolbar')).flexDirection === 'column', 'View toolbar moves below the data toolbar')
         assert(firstId(view) === '7', 'Recreation restores the current page')
         assert(element(view, '.uu-pager-status').textContent === '3 / 4', 'Pager matches restored rows')
 
@@ -74,7 +101,9 @@ export async function runStateTests() {
         view = create()
         assert(element(view, '.uu-va-pf').style.display !== 'none', 'Expanded filter panel is restored')
         assert(element(view, '.uu-va-pf').classList.contains('uu-is-active'), 'Expanded panel class is restored')
+        assert(element(view, '.uu-va-filter-toggle').getAttribute('aria-expanded') === 'true', 'Toggle reflects the restored expanded panel')
         element(view, '.uu-va-filter-toggle').click()
+        assert(element(view, '.uu-va-filter-toggle').getAttribute('aria-expanded') === 'false', 'Toggle reflects collapse immediately')
         view = create()
         assert(element(view, '.uu-va-pf').style.display === 'none', 'Collapsed filter panel is restored')
 

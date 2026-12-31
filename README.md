@@ -229,6 +229,18 @@ Select products in the showcase and choose **edit** from the options menu to
 try batch editing. Confirmed edits update the displayed data and survive view
 recreation (including already loaded products), but reset on page reload.
 
+`visualizeArray()` groups view switching, filters, counts, and options in the data
+toolbar. The view toolbar holds fields, sorting, and paging. Choose
+**Move View Toolbar Inline** or **Move View Toolbar Below** in Options to place it
+beside or below the data toolbar. The default is below. The side-by-side layout
+places view controls between the filter and Options and wraps on narrow screens.
+The eye icon matches the active view's accent color. The columns button selects
+visible fields for that view. A `stateKey` saves the layout across recreations.
+The funnel marks the text filter. The sliders button toggles property filters;
+its arrow points up when expanded and down when collapsed.
+Each view has its own visible fields; table, tile, and wall share sorting,
+selection, and paging.
+
 `visualizeArray()` shows synchronized paging controls in the toolbar and below
 the data, with the bottom controls aligned to the right.
 

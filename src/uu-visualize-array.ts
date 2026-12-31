@@ -170,11 +170,36 @@ function ensureArrayShortcuts() {
     })
 }
 
-function ensureSelectionStyles() {
-    const styleId = 'uu-va-selection-styles'
+function ensureArrayStyles() {
+    const styleId = 'uu-va-styles'
     let style = document.getElementById(styleId)
     if (!style) {
         style = createElement(document.head, 'style', [], `
+            .uu-va-toolbar { --uu-view-accent: #0d6efd; }
+            .uu-va-view-tiles > .uu-va-toolbar { --uu-view-accent: #087f72; }
+            .uu-va-view-wall > .uu-va-toolbar { --uu-view-accent: #6f42c1; }
+            .uu-va-view > .uu-toggle-item.uu-is-active {
+                background-color: var(--uu-view-accent);
+                border-color: var(--uu-view-accent);
+                color: white;
+            }
+            .uu-va-view-hint.input-group-text {
+                color: var(--uu-view-accent);
+                border-top-right-radius: 0;
+                border-bottom-right-radius: 0;
+            }
+            .uu-va-view-controls {
+                border: 1px solid var(--bs-border-color, #ced4da);
+                border-left: 0;
+                border-radius: 0 var(--bs-border-radius, .25rem) var(--bs-border-radius, .25rem) 0;
+                min-width: 0;
+            }
+            .uu-va-view-controls :is(.btn, .input-group-text) {
+                padding-block: calc(var(--bs-btn-padding-y, .375rem) - 1px);
+            }
+            .uu-va-toolbar:not(.flex-column) > .uu-va-data-toolbar:has(> .uu-va-filter-group) {
+                flex-basis: 20rem;
+            }
             .uu-va-selectable { position: relative; }
             .uu-va-tiles > .uu-va-selectable:hover {
                 box-shadow: inset 0 0 0 9999px var(--bs-table-hover-bg, rgba(var(--bs-emphasis-color-rgb, 0, 0, 0), 0.075));
@@ -237,7 +262,7 @@ function ensureSelectionStyles() {
             .uu-va-select-checkbox:focus-visible { opacity: 1; }
         `, {}, { id: styleId })
     }
-    registerDomResource(style, 'uu-visualize-array', 'style', `#${styleId}`, 'array-selection-styles')
+    registerDomResource(style, 'uu-visualize-array', 'style', `#${styleId}`, 'array-styles')
 }
 
 function parseFilterFunctions<F extends (...args: never[]) => unknown>(
@@ -282,7 +307,7 @@ export function visualizeArray<T extends object>(arr: T[], cfg: Partial<Visualiz
                 ? methods.get(property) : Reflect.get(target, property, target)
         })
     }
-    ensureSelectionStyles()
+    ensureArrayStyles()
 
     // helper functions
     const toArrow = (s: string) => s === 'asc' ? '⬆️' : '⬇️'
@@ -323,6 +348,7 @@ export function visualizeArray<T extends object>(arr: T[], cfg: Partial<Visualiz
         pageSize: cfg.pageSize,
         currentPage: 0,
         propertyFilterExpanded: (cfg.initialFilterProps?.length ?? 0) > 0,
+        stackedToolbars: true,
         renderStyle: renderStyles[0],
         tableProps: undefined as string[] | undefined,
         tileProps: undefined as string[] | undefined,
@@ -601,7 +627,7 @@ export function visualizeArray<T extends object>(arr: T[], cfg: Partial<Visualiz
                 selectedIndexes.add(index)
                 syncSelection()
             }
-            return getContextMenuActions(true)
+            return getContextMenuActions('item')
         })
         arrayContextMenus.set(element, toggleItemMenu)
         selectionElements.set(index, element)
@@ -708,8 +734,7 @@ export function visualizeArray<T extends object>(arr: T[], cfg: Partial<Visualiz
                 } else {
                     state.sortBy = [{ prop, order: 'asc' }]
                 }
-                applySort()
-                pager.gotoPage(0)
+                sortAndPage()
             }
         }
 
@@ -842,48 +867,43 @@ export function visualizeArray<T extends object>(arr: T[], cfg: Partial<Visualiz
     // data flows through: allData -> text filter -> property filter -> sort/render
     const allData = arr.map((item, index) => ({item, index}))
     let textFilteredData = allData
+    let filteredData = allData
     let data = allData
     const pager = new Pager(data.length, state.pageSize && state.pageSize > 0 ? state.pageSize : Infinity, (page, pageSize) => {
         state.currentPage = page
         // Zero survives JSON serialization and distinguishes disabled paging from an unset default.
         state.pageSize = pageSize === Infinity ? 0 : pageSize
-        gotoPage(page)
+        renderPage()
     })
     const pagerElem = pager.getElement()
 
     // overall dom
     const view = createElement(null, 'div', ['uu-va', 'border', 'p-2'])
-    const toolbar = createElement(view, 'div', ['uu-va-toolbar', 'd-flex', 'gap-1', 'mb-2'])
-    const renderStyleToIndex = (s: 'table' | 'tile' | 'wall') => renderStyles.indexOf(s)
-    const indexToRenderStyle = (i: number) => renderStyles[i]
+    const toolbar = createElement(view, 'div', ['uu-va-toolbar', 'd-flex', 'flex-wrap', 'gap-1', 'mb-2'])
+    const dataToolbar = createElement(toolbar, 'div', ['uu-va-data-toolbar', 'd-flex', 'flex-grow-1', 'align-items-center', 'gap-1'])
+    const viewToolbar = createElement(toolbar, 'div', ['uu-va-view-toolbar', 'd-flex'])
+    createElement(viewToolbar, 'span', ['uu-va-view-hint', 'input-group-text'], fa('fa-eye'), {}, { title: 'View settings' })
+    const viewControls = createElement(viewToolbar, 'div', ['uu-va-view-controls', 'd-flex', 'flex-grow-1', 'flex-wrap', 'gap-1', 'px-1'])
     const enabledRenderStyleIcons = renderStyles.map(s => {
         if (s === 'table') return fa('fa-table')
         if (s === 'tile') return fa('fa-grip-horizontal')
         if (s === 'wall') return fa('fa-image')
         return document.createElement('span')
     })
-    const viewToggle = createToggleBar(enabledRenderStyleIcons, renderStyleToIndex(state.renderStyle), (v) => {
-        const nextRenderStyle = indexToRenderStyle(v)
+    const viewToggle = createToggleBar(enabledRenderStyleIcons, renderStyles.indexOf(state.renderStyle), (v) => {
+        const nextRenderStyle = renderStyles[v]
         if (state.renderStyle === nextRenderStyle) return
         state.renderStyle = nextRenderStyle
-        pager.refreshCurrentPage()
+        renderPage()
     })
     viewToggle.classList.add('uu-va-view', 'flex-shrink-0')
-    toolbar.appendChild(viewToggle)
-    const igPropSelector = createElement(toolbar, 'div', ['uu-va-props', 'input-group', 'w-auto', 'flex-shrink-0'])
-    const propSelectorBtn = createElement(igPropSelector, 'button', ['uu-btn', 'uu-va-props-btn', 'btn', 'btn-outline-secondary'], fa('fa-eye'))
-    const igSort = createElement(toolbar, 'div', ['uu-va-sort', 'input-group', 'w-auto', 'flex-shrink-0'])
-    const sortBtn = createElement(igSort, 'button', ['uu-btn', 'uu-va-sort-btn', 'btn', 'btn-outline-secondary'], fa('fa-list-ol'), {}, {
-        title: 'Sort settings', ariaLabel: 'Sort settings', ariaHasPopup: 'dialog'
-    })
-    const sortHint = createElement(igSort, 'button', ['uu-btn', 'uu-va-sort-hint', 'input-group-text'], '', {}, {
-        type: 'button', title: 'Sort history', ariaLabel: 'Sort history', ariaHasPopup: 'menu'
-    })
-    const igFiler = createElement(toolbar, 'div', ['uu-va-filter-group', 'input-group', 'flex-grow-1'])
-    const filter = createElement(igFiler, 'input', ['uu-va-filter', 'form-control'], '', {
+    if (renderStyles.length > 1) dataToolbar.appendChild(viewToggle)
+    const filterGroup = createElement(dataToolbar, 'div', ['uu-va-filter-group', 'input-group', 'flex-grow-1'], '', { minWidth: '0' })
+    createElement(filterGroup, 'span', ['uu-va-filter-hint', 'input-group-text'], fa('fa-filter'))
+    const filter = createElement(filterGroup, 'input', ['uu-va-filter', 'form-control'], '', {
         flex: '1 1 auto', width: '1%', minWidth: '0',
-        borderTopRightRadius: '0', borderBottomRightRadius: '0'
-    }, { spellcheck: false })
+        borderRadius: '0'
+    }, { spellcheck: false, ariaLabel: 'Filter' })
     let expressionProperties = tu.dataProperties(arr, cfg.flattenNestedObjects)
     const getExpressionSuggestions = () => ({
         properties: expressionProperties,
@@ -892,13 +912,36 @@ export function visualizeArray<T extends object>(arr: T[], cfg: Partial<Visualiz
         utilities: filterUtilityFunctions,
     })
     createExpressionEditControl(filter, getExpressionSuggestions)
-    const filterHint = createElement(igFiler, 'span', ['uu-va-filter-toggle', 'input-group-text'], fa('fa-filter'))
-    const counts = createElement(igFiler, 'span', ['uu-va-count', 'input-group-text'], '20 / 100')
-    const pagerPlaceholder = createElement(toolbar, 'div', ['uu-va-pager'])
-    const loadMoreBtn = createElement(toolbar, 'button', ['uu-btn', 'uu-va-load-more', 'btn', 'btn-outline-secondary'], fa('fa-plus'))
-    const optionBtn = createElement(toolbar, 'button', ['uu-btn', 'uu-va-options', 'btn', 'btn-outline-secondary'], fa('fa-bars'))
-    const propertyFilterArea = createElement(view, 'div', ['uu-va-pf', 'mb-1'], '', { display: state.propertyFilterExpanded ? '' : 'none' })
-    propertyFilterArea.classList.toggle('uu-is-active', state.propertyFilterExpanded)
+    const filterToggle = createElement(filterGroup, 'button', ['uu-btn', 'uu-va-filter-toggle', 'input-group-text', 'gap-1'], fa('fa-sliders-h'), {}, {
+        type: 'button', ariaLabel: 'Property filters'
+    })
+    const filterArrow = fa('fa-caret-down')
+    filterToggle.appendChild(filterArrow)
+    const counts = createElement(filterGroup, 'span', ['uu-va-count', 'input-group-text'])
+    const loadMoreBtn = createElement(dataToolbar, 'button', ['uu-btn', 'uu-va-load-more', 'btn', 'btn-outline-secondary'], fa('fa-plus'))
+    const optionBtn = createElement(null, 'button', ['uu-btn', 'uu-va-options', 'btn', 'btn-outline-secondary', 'ms-auto', 'align-self-center'], fa('fa-bars'), {}, {
+        type: 'button', title: 'Options', ariaLabel: 'Options', ariaHasPopup: 'menu'
+    })
+    function syncToolbarLayout() {
+        toolbar.classList.toggle('flex-column', state.stackedToolbars)
+        const menuHost = state.stackedToolbars ? dataToolbar : toolbar
+        menuHost.appendChild(optionBtn)
+    }
+    syncToolbarLayout()
+
+    const igPropSelector = createElement(viewControls, 'div', ['uu-va-props', 'input-group', 'w-auto', 'flex-shrink-0'])
+    const propSelectorBtn = createElement(igPropSelector, 'button', ['uu-btn', 'uu-va-props-btn', 'btn', 'btn-outline-secondary'], fa('fa-columns'))
+    const igSort = createElement(viewControls, 'div', ['uu-va-sort', 'input-group', 'w-auto', 'flex-shrink-0'])
+    const sortBtn = createElement(igSort, 'button', ['uu-btn', 'uu-va-sort-btn', 'btn', 'btn-outline-secondary'], fa('fa-list-ol'), {}, {
+        title: 'Sort settings', ariaLabel: 'Sort settings', ariaHasPopup: 'dialog'
+    })
+    const sortHint = createElement(igSort, 'button', ['uu-btn', 'uu-va-sort-hint', 'input-group-text'], '', {}, {
+        type: 'button', title: 'Sort history', ariaLabel: 'Sort history', ariaHasPopup: 'menu'
+    })
+    pagerElem.classList.add('uu-va-pager', 'ms-auto')
+    viewControls.appendChild(pagerElem)
+    const propertyFilterArea = createElement(view, 'div', ['uu-va-pf', 'mb-1'])
+    syncPropertyFilterPanel()
     const dataContainer = createElement(view, 'div', ['uu-va-data'])
     const footer = createElement(view, 'div', ['uu-va-footer', 'd-flex', 'justify-content-end', 'mt-2'])
     const bottomPagerElem = pager.createView()
@@ -913,18 +956,15 @@ export function visualizeArray<T extends object>(arr: T[], cfg: Partial<Visualiz
         expressionSuggestions: getExpressionSuggestions,
         onChange: () => {
             applyPropertyFilter()
-            applySort()
-            pager.gotoPage(0)
+            sortAndPage()
         }
     })
 
-    toolbar.replaceChild(pagerElem, pagerPlaceholder)
-    pagerElem.classList.add('uu-va-pager')
     filter.value = state.filter || ''
 
-    function gotoPage(page: number) {
-        // only visible rows falling into the current page are shown, all others are hidden
-        const {startIndex, endIndex} = pager.getPageRange(page)
+    function renderPage() {
+        const {startIndex, endIndex} = pager.getPageRange(pager.currentPage)
+        propSelectorBtn.title = propSelectorBtn.ariaLabel = `Select fields for ${state.renderStyle}`
         selectionElements.clear()
         view.classList.toggle('uu-va-view-table', state.renderStyle === 'table')
         view.classList.toggle('uu-va-view-tiles', state.renderStyle === 'tile')
@@ -936,8 +976,7 @@ export function visualizeArray<T extends object>(arr: T[], cfg: Partial<Visualiz
     function applyFilterAndSort(page = 0) {
         applyTextFilter(state.filter || '')
         applyPropertyFilter()
-        applySort()
-        pager.gotoPage(page)
+        sortAndPage(page)
     }
 
     function applyTextFilter(s: string) {
@@ -986,31 +1025,26 @@ export function visualizeArray<T extends object>(arr: T[], cfg: Partial<Visualiz
 
     function applyPropertyFilter() {
         const filteredItems = new Set(propertyFilter.getFilteredItems(textFilteredData.map(v => v.item)))
-        data = textFilteredData.filter(v => filteredItems.has(v.item))
-        updateCountsDisplay()
-        pager.setTotalItems(data.length)
-        filterHint.classList.toggle('text-success', propertyFilter.getSummary().length > 0)
+        filteredData = textFilteredData.filter(v => filteredItems.has(v.item))
+        counts.replaceChildren()
+        createElement(counts, 'span', ['uu-va-count-value'], `${filteredData.length} / ${arr.length}`)
+        filterToggle.classList.toggle('text-success', propertyFilter.getSummary().length > 0)
     }
 
     const zhCollator = new Intl.Collator('zh-Hans-CN', { sensitivity: 'base' })
-
-    function updateCountsDisplay() {
-        counts.replaceChildren()
-        createElement(counts, 'span', ['uu-va-count-value'], `${data.length} / ${arr.length}`)
-    }
 
     function getSortingValue(item: T, prop: string, dataIndex: number) {
         const value = cfg.getSortingValue?.(item, prop, dataIndex)
         return value === undefined ? getPropValue(item, prop, dataIndex) : value
     }
 
-    function applySort() {
+    function sortAndPage(page = 0) {
         // update sort hint
         const sortBy = state.sortBy || []
         sortHint.textContent = state.randomSort ? 'Random' : `${sortBy.map(s => `${s.prop} ${toArrow(s.order)}`).join(', ')}`
         sortHint.disabled = (state.sortHistory?.length || 0) === 0
 
-        // sort the table rows
+        data = state.randomSort || sortBy.length ? filteredData.slice() : filteredData
         if (state.randomSort) {
             tu.shuffleArray(data)
         } else if (sortBy.length > 0) {
@@ -1039,32 +1073,15 @@ export function visualizeArray<T extends object>(arr: T[], cfg: Partial<Visualiz
                 }
                 return 0
             })
-        } else {
-            data.sort((a, b) => a.index - b.index)
         }
+        pager.setTotalItems(data.length)
+        pager.gotoPage(page)
     }
 
     function syncRegionExistence() {
-        // we directly remove unneeded elements in toolbar
-        // rather than hiding them, so that toolbar looks cleaner (e.g. radius of borders)
-        
-        const showPropSelector = cfg.showPropSelector ?? true// ?? (properties.length > 1)
-        const showSortButton = cfg.showSortButton ?? true
-        const showFilter = cfg.showFilter ?? true// (arr.length > 1)
-        const showViewToggle = renderStyles.length > 1
-
-        syncExistence(viewToggle, showViewToggle)
-        syncExistence(igPropSelector, showPropSelector)
-        syncExistence(sortBtn, showSortButton)
-        syncExistence(sortHint, showSortButton)
-        syncExistence(filter, showFilter)
-        syncExistence(filterHint, showFilter)
-        syncExistence(counts, showFilter)
-        syncExistence(pagerPlaceholder, !!state.pageSize)
-
-        if (toolbar.lastElementChild) {
-            (toolbar.lastElementChild as HTMLElement).classList.remove('me-2')
-        }
+        syncExistence(filterGroup, cfg.showFilter ?? true)
+        syncExistence(igPropSelector, cfg.showPropSelector ?? true)
+        syncExistence(igSort, cfg.showSortButton ?? true)
     }
 
     async function selectProps() {
@@ -1091,7 +1108,7 @@ export function visualizeArray<T extends object>(arr: T[], cfg: Partial<Visualiz
         } else {
             state.wallProps = r
         }
-        gotoPage(pager.currentPage)
+        renderPage()
     }
 
     type SortSetting = VisualizeConfig<T>['sortBy'][number]
@@ -1203,8 +1220,7 @@ export function visualizeArray<T extends object>(arr: T[], cfg: Partial<Visualiz
         }
         state.sortBy = r.sortBy
         state.randomSort = r.randomSort
-        applySort()
-        pager.gotoPage(0)
+        sortAndPage()
     }
     associateDropdownActions(sortHint, () => sortHistoryActions(applySortResult))
     sortBtn.onclick = async () => {
@@ -1213,12 +1229,17 @@ export function visualizeArray<T extends object>(arr: T[], cfg: Partial<Visualiz
     }
     propSelectorBtn.onclick = () => selectProps()
 
-    filterHint.style.cursor = 'pointer'
-    filterHint.title = 'Show or hide property filters'
-    filterHint.onclick = () => {
+    function syncPropertyFilterPanel() {
+        const expanded = state.propertyFilterExpanded
+        propertyFilterArea.style.display = expanded ? '' : 'none'
+        propertyFilterArea.classList.toggle('uu-is-active', expanded)
+        filterToggle.setAttribute('aria-expanded', String(expanded))
+        filterToggle.title = expanded ? 'Hide property filters' : 'Show property filters'
+        filterArrow.classList.toggle('fa-rotate-180', expanded)
+    }
+    filterToggle.onclick = () => {
         state.propertyFilterExpanded = !state.propertyFilterExpanded
-        propertyFilterArea.style.display = state.propertyFilterExpanded ? '' : 'none'
-        propertyFilterArea.classList.toggle('uu-is-active', state.propertyFilterExpanded)
+        syncPropertyFilterPanel()
     }
 
     filter.addEventListener('keydown', (e) => {
@@ -1251,7 +1272,7 @@ export function visualizeArray<T extends object>(arr: T[], cfg: Partial<Visualiz
             showJsonResult('Original Data', arr)
         }
     }
-    function getContextMenuActions(itemMenu = false): DropdownAction[] {
+    function getContextMenuActions(mode: 'options' | 'item' = 'options'): DropdownAction[] {
         const selectionControls: DropdownAction[] = [
             { name: 'Select All', action: () => {
                 for (const { index } of data) selectedIndexes.add(index)
@@ -1286,10 +1307,18 @@ export function visualizeArray<T extends object>(arr: T[], cfg: Partial<Visualiz
                 selectionActions.push({ name: 'Compare Selected Items', action: () => compareSelectedItems() })
             }
         }
-        const globalActions: DropdownAction[] = Object.entries(dropdownActions).map(([name, action]) => ({ name, action }))
-        const sections = itemMenu
+        const sections = mode === 'item'
             ? [itemActions, [...selectionControls, ...selectionActions]]
-            : [globalActions, selectionControls, [...itemActions, ...selectionActions]]
+            : [selectionControls, [...itemActions, ...selectionActions]]
+        if (mode === 'options') {
+            sections.unshift([
+                ...Object.entries(dropdownActions).map(([name, action]) => ({ name, action })),
+                { name: state.stackedToolbars ? 'Move View Toolbar Inline' : 'Move View Toolbar Below', action: () => {
+                    state.stackedToolbars = !state.stackedToolbars
+                    syncToolbarLayout()
+                } }
+            ])
+        }
         const entries: DropdownAction[] = []
         for (const section of sections) {
             if (section.length === 0) continue
