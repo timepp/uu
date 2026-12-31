@@ -35,7 +35,6 @@ export async function runSelectionTests() {
     function create(config: Partial<VisualizeConfig<Item>> = {}) {
         const view = visualizeArray(items, {
             renderStyles: ['table'],
-            actionProp: '(Actions)',
             renderOption: { props: ['id', 'group'] },
             itemActions: (item, index) => ({
                 [`Inspect ${item.id}`]: () => { actionResult = `${item.id}:${index}` },
@@ -116,7 +115,6 @@ export async function runSelectionTests() {
             assert(getComputedStyle(first).cursor !== 'pointer', `${style}: selectable items do not use pointer cursors`)
             assert(getComputedStyle(element(first, '.uu-va-value')).cursor !== 'pointer', `${style}: ordinary values do not inherit pointer cursors`)
             assert(getComputedStyle(checkbox(first)).cursor === 'pointer', `${style}: checkboxes use pointer cursors`)
-            assert(getComputedStyle(element(first, '.uu-va-action')).cursor === 'pointer', `${style}: item actions use pointer cursors`)
             assert(getComputedStyle(checkbox(first)).opacity === '0', `${style}: unselected checkbox starts hidden`)
             const itemMenuButton = element<HTMLButtonElement>(first, '.uu-va-item-menu')
             assert(getComputedStyle(itemMenuButton).opacity === '0', `${style}: item menu starts hidden`)
@@ -319,7 +317,6 @@ export async function runSelectionTests() {
         assert(!pressF().defaultPrevented && !document.querySelector('.uu-dropdown'), 'Removed views do not retain active shortcuts')
 
         let view = create({
-            noDefaultActions: true,
             renderOption: {
                 props: ['id', 'group'],
                 onItemClick: async () => { callbackCount++; return true },
@@ -329,7 +326,7 @@ export async function runSelectionTests() {
         checkbox(rows(view)[0]).click()
         assert(callbackCount === 0, 'Checkbox does not trigger item click callback')
         element(rows(view)[0], '.uu-va-item-menu').click()
-        assert(callbackCount === 0 && !Array.from(element(document, '.uu-dropdown').querySelectorAll('.uu-dropdown-item')).some(item => item.textContent === 'raw'), 'Item menu respects noDefaultActions without invoking item click callbacks')
+        assert(callbackCount === 0, 'Opening the item menu preserves the item click callback count')
         document.body.click()
         hover(element(rows(view)[0], '.uu-va-value'))
         pressF()
@@ -338,17 +335,10 @@ export async function runSelectionTests() {
         rows(view)[1].click()
         await tick()
         assert(callbackCount === 1 && selected(view) === '1', 'Item callbacks coexist with selection')
-        element(rows(view)[0], '.uu-va-action').click()
-        await tick()
-        assert(selected(view) === '1' && callbackCount === 1, 'Inline actions do not alter selection or invoke item callback')
-        const noDefaultMenu = await menu(view)
-        assert(!Array.from(noDefaultMenu.querySelectorAll('.uu-dropdown-item')).some(item => item.textContent === 'raw'), 'Menu respects noDefaultActions')
-        document.body.click()
-
-        view = create({ noDefaultActions: true, itemActions: {}, multiItemActions: {} })
+        view = create({ itemActions: {}, multiItemActions: {} })
         element(rows(view)[0], '.uu-va-item-menu').click()
-        const selectionOnlyMenu = element(document, '.uu-dropdown')
-        assert(Array.from(selectionOnlyMenu.querySelectorAll('.uu-dropdown-item')).map(item => item.textContent).join(',') === 'Select All,Invert Selection,Clear Selection' && !selectionOnlyMenu.querySelector('.uu-dropdown-divider'), 'Item menus without item actions show only selection controls, without empty sections or global features')
+        const defaultMenu = element(document, '.uu-dropdown')
+        assert(Array.from(defaultMenu.querySelectorAll('.uu-dropdown-item')).map(item => item.textContent).join(',') === 'raw,Select All,Invert Selection,Clear Selection', 'Item menus provide raw data and selection controls without custom actions')
         document.body.click()
 
         const callbackOrder: string[] = []
@@ -441,7 +431,6 @@ export async function runSelectionTests() {
             { id: 2, same: true, nested: { value: 'b' }, values: [1, 2] },
         ]
         view = visualizeArray(propItems, {
-            actionProp: '(Actions)',
             renderStyles: ['table'],
             flattenNestedObjects: true,
             hideUniformProps: false,
@@ -456,21 +445,21 @@ export async function runSelectionTests() {
             .map(item => item.textContent).join(',')
         assert(element(propDialog, '.uu-selection-all').textContent === 'Select all' && element(propDialog, '.uu-selection-none').textContent === 'Select none', 'Property picker uses text selection buttons')
         element(propDialog, '.uu-selection-preset').click()
-        assert(selectedProps() === '#,id,nested.value,optional,(Actions)', 'Differing props uses all loaded items, supports nested and missing values, excludes uniform arrays and explicit uniform columns, and retains utility columns')
+        assert(selectedProps() === '#,id,nested.value,optional', 'Differing props uses all loaded items, supports nested and missing values, excludes uniform arrays and explicit uniform columns, and retains the index')
         element(propDialog, '.uu-selection-none').click()
         assert(selectedProps() === '', 'Select none clears the property selection')
         element(propDialog, '.uu-selection-all').click()
-        assert(selectedProps() === '#,same,id,nested.value,values,optional,(Actions)', 'Select all includes uniform properties')
+        assert(selectedProps() === '#,same,id,nested.value,values,optional', 'Select all includes uniform properties')
         element(propDialog, '.uu-selection-preset').click()
         element(propDialog, '.uu-dialog-action').click()
         await tick()
-        assert(Array.from(view.querySelectorAll('.uu-va-table-head-cell')).map(cell => cell.textContent).join(',') === '#,id,nested.value,optional,(Actions)', 'Confirming differing props applies the chosen columns in option order')
+        assert(Array.from(view.querySelectorAll('.uu-va-table-head-cell')).map(cell => cell.textContent).join(',') === '#,id,nested.value,optional', 'Confirming differing props applies the chosen columns in option order')
         await action(view, 'Select Props')
         propDialog = element<HTMLDialogElement>(document, 'dialog:has(.uu-selection)')
         element(propDialog, '.uu-selection-none').click()
         element(propDialog, '.uu-dialog-close').click()
         await tick()
-        assert(view.querySelectorAll('.uu-va-table-head-cell').length === 5, 'Cancel preserves the applied property selection')
+        assert(view.querySelectorAll('.uu-va-table-head-cell').length === 4, 'Cancel preserves the applied property selection')
 
         view = visualizeArray([propItems[0]], { renderStyles: ['table'] })
         host.replaceChildren(view)
@@ -496,7 +485,6 @@ export async function runSelectionTests() {
         let comparison = element(dialog, '.uu-va-compare > .uu-va')
         assert(element(comparison, '.uu-va-pf').style.display !== 'none' && element(comparison, '.uu-pf-name').textContent === 'allSame', 'Comparison initially displays the recommended allSame property filter')
         assert(Array.from(comparison.querySelectorAll('.uu-va-table-head-cell')).map(cell => cell.textContent).join(',') === 'prop,allSame,Item 3,Item 1,Item 2', 'Comparison includes allSame and all selected items in selection order with original item numbers')
-        assert(!comparison.querySelector('.uu-va-actions'), 'Comparison has no extra action column')
         hover(comparison)
         pressF(element(dialog, '.uu-dialog-content'))
         assert(!!dialog.querySelector('.uu-dropdown'), 'F opens the comparison menu inside its modal dialog')

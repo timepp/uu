@@ -229,12 +229,23 @@ export async function runStateTests() {
         assert(firstId(view) === '5' && changes.join() === 'item.id === 5', 'A committed filter notifies its owner')
         localStorage.removeItem(stateKey)
 
-        async function actionColumnOption(view: HTMLElement) {
+        const customField = {
+            props: ['id', 'group', 'Inspect'],
+            propOptions: { Inspect: { formatter: () => {
+                const button = document.createElement('button')
+                button.className = 'inspect-item'
+                button.textContent = 'Inspect'
+                return button
+            } } },
+        }
+        Object.freeze(customField.props)
+
+        async function inspectOption(view: HTMLElement) {
             element(view, '.uu-va-props-btn').click()
             await tick()
             const option = Array.from(document.querySelectorAll<HTMLElement>('.uu-selection-item'))
-                .find(item => item.querySelector('.uu-selection-value')?.textContent === '(Actions)')
-            if (!option) throw new Error('Missing actions column option')
+                .find(item => item.querySelector('.uu-selection-value')?.textContent === 'Inspect')
+            if (!option) throw new Error('Missing Inspect field')
             return option
         }
 
@@ -249,55 +260,49 @@ export async function runStateTests() {
         for (const style of ['table', 'tile', 'wall'] as const) {
             localStorage.removeItem(stateKey)
             localStorage.removeItem(`${stateKey}:property-filter`)
-            const props = ['id', 'group']
-            Object.freeze(props)
             const config: Partial<VisualizeConfig<Item>> = {
                 renderStyles: [style],
-                renderOption: { props },
+                renderOption: customField,
                 wallRenderOption: { imageUrl: () => 'data:image/svg+xml,<svg xmlns="http://www.w3.org/2000/svg"/>' },
             }
             view = create(items, config)
-            assert(!view.querySelector('.uu-va-actions'), `${style}: actions are hidden by default`)
-            config.actionProp = '(Actions)'
-            view = create(items, config)
-            assert(!!view.querySelector('.uu-va-actions'), `${style}: a named action property shows actions`)
-            assert(props.join(',') === 'id,group', `${style}: rendering does not mutate configured properties`)
-            const option = await actionColumnOption(view)
-            assert(option.classList.contains('uu-is-selected'), `${style}: dialog reflects the configured actions column`)
+            assert(!!view.querySelector('.inspect-item'), `${style}: a custom field renders its button`)
+            const option = await inspectOption(view)
+            assert(option.classList.contains('uu-is-selected'), `${style}: dialog reflects the custom field`)
             option.click()
             await finishPropSelection('OK')
-            assert(!view.querySelector('.uu-va-actions'), `${style}: unchecking actions hides the column`)
+            assert(!view.querySelector('.inspect-item'), `${style}: unchecking the field hides the button`)
             const savedProps = JSON.parse(localStorage.getItem(stateKey) || '{}')[`${style}Props`]
-            assert(Array.isArray(savedProps) && !savedProps.includes('(Actions)'), `${style}: hidden action column is persisted`)
-            const hiddenOption = await actionColumnOption(view)
-            assert(!hiddenOption.classList.contains('uu-is-selected'), `${style}: reopening the dialog keeps actions unchecked`)
+            assert(Array.isArray(savedProps) && !savedProps.includes('Inspect'), `${style}: hidden field is persisted`)
+            const hiddenOption = await inspectOption(view)
+            assert(!hiddenOption.classList.contains('uu-is-selected'), `${style}: reopening the dialog keeps the field unchecked`)
             hiddenOption.click()
             await finishPropSelection('Cancel')
-            assert(!view.querySelector('.uu-va-actions'), `${style}: cancelling column changes keeps actions hidden`)
+            assert(!view.querySelector('.inspect-item'), `${style}: cancelling keeps the field hidden`)
             element(view, '.uu-pager-next').click()
-            assert(!view.querySelector('.uu-va-actions'), `${style}: paging does not restore hidden actions`)
+            assert(!view.querySelector('.inspect-item'), `${style}: paging keeps the field hidden`)
             view = create(items, config)
-            assert(!view.querySelector('.uu-va-actions'), `${style}: recreating the view restores hidden actions`)
-            const restoredOption = await actionColumnOption(view)
+            assert(!view.querySelector('.inspect-item'), `${style}: recreating the view keeps the field hidden`)
+            const restoredOption = await inspectOption(view)
             restoredOption.click()
             await finishPropSelection('OK')
-            assert(!!view.querySelector('.uu-va-actions'), `${style}: actions can be shown again`)
-            await actionColumnOption(view)
+            assert(!!view.querySelector('.inspect-item'), `${style}: the custom field can be shown again`)
+            await inspectOption(view)
             element(document, '.uu-selection-none').click()
             await finishPropSelection('OK')
-            assert(!view.querySelector('.uu-va-actions'), `${style}: an empty column selection does not force actions back`)
+            assert(!view.querySelector('.inspect-item'), `${style}: an empty selection hides the custom field`)
         }
-        view = create(items, { stateKey: '', renderStyles: ['table', 'tile', 'wall'], actionProp: '(Actions)' })
-        const actionOption = await actionColumnOption(view)
-        actionOption.click()
+        view = create(items, { stateKey: '', renderStyles: ['table', 'tile', 'wall'], renderOption: customField })
+        const option = await inspectOption(view)
+        option.click()
         await finishPropSelection('OK')
         const viewButtons = view.querySelectorAll<HTMLElement>('.uu-va-view .uu-toggle-item')
         viewButtons[1].click()
-        assert(!!view.querySelector('.uu-va-actions'), 'Hiding table actions does not hide tile actions')
+        assert(!!view.querySelector('.inspect-item'), 'Tile keeps its custom field visible')
         viewButtons[0].click()
-        assert(!view.querySelector('.uu-va-actions'), 'Switching back to table keeps its actions hidden')
+        assert(!view.querySelector('.inspect-item'), 'Switching back to table keeps its custom field hidden')
         viewButtons[2].click()
-        assert(!!view.querySelector('.uu-va-actions'), 'Hiding table actions does not hide wall actions')
+        assert(!!view.querySelector('.inspect-item'), 'Wall keeps its custom field visible')
 
         localStorage.removeItem(stateKey)
         localStorage.removeItem(`${stateKey}:property-filter`)

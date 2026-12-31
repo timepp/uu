@@ -461,8 +461,8 @@ states, row order, and selected values are saved with the filter state.
 The visible-property picker provides text buttons for `Select all`, `Select none`,
 and `Select differing props`. The latter replaces the selection with properties
 whose values differ across all loaded items, using the same serialized-value
-comparison as `hideUniformProps`, and includes the index and actions columns when
-enabled. Filtering and paging preserve this comparison scope. Click OK to apply
+comparison as `hideUniformProps`, and includes the index column when enabled.
+Filtering and paging preserve this comparison scope. Click OK to apply
 the selection to the current view style.
 
 Row selection, scroll position, focus, and unsubmitted filter text are not
@@ -505,8 +505,8 @@ is preserved and the full options menu, including global features, is shown.
 The shortcut targets the innermost view and is ignored
 while editing text, composing input, or holding Ctrl, Alt, or Meta.
 `Clear Selection` clears everything, including hidden selections.
-With one item selected, its `itemActions` (including the default raw-data action
-unless `noDefaultActions` is set) appear first in item menus and in the final
+With one item selected, `raw` and the configured `itemActions` appear first
+in item menus and in the final
 section of the options menu. `multiItemActions`
 appear whenever the selection is nonempty and receive all selected items,
 including hidden ones, in selection order. With two or more selected items,
@@ -522,9 +522,8 @@ Comparison table settings are saved using the state key
 `uu-comparison-result-table`. On first use, `initialFilterProps: ['allSame']`
 shows the `allSame` property filter without preselecting a value.
 
-Item actions are available from the context menu. `actionProp` defaults to `''`.
-Set `actionProp: '(Actions)'` to also show them as a property. Its visibility
-can be adjusted independently for each view in the visible properties dialog.
+For inline actions, add a field to `renderOption.props` and return your own
+controls from its `propOptions` formatter.
 
 `tileRenderOption.header` accepts a callback returning an `HTMLElement`.
 Use `header: item => uu.createHeader(uu.stringToColor(item.name))` for a colored

@@ -96,11 +96,6 @@ export type VisualizeConfig<T extends object> = {
     // set it to empty string to hide raw index
     rawIndexProp: string
 
-    // Set a non-empty name to show item actions as a property.
-    actionProp: string
-
-    noDefaultActions: boolean
-
     // if present, paging will be enabled
     // if not present, all rows will be shown
     pageSize: number
@@ -359,7 +354,6 @@ export function visualizeArray<T extends object>(arr: T[], cfg: Partial<Visualiz
     const viewIds = [...renderStyles, ...customViews.keys()]
     if (!viewIds.length) throw new TypeError('visualizeArray requires at least one view')
     const rawIndexProp = cfg.rawIndexProp ?? '#'
-    const actionProp = cfg.actionProp ?? ''
     const selectedIndexes = new Set<number>()
     const selectionElements = new Map<number, HTMLElement>()
     let activeContextMenu: { menu: HTMLElement, toggle: () => HTMLElement | undefined } | undefined
@@ -412,9 +406,6 @@ export function visualizeArray<T extends object>(arr: T[], cfg: Partial<Visualiz
         if (prop === rawIndexProp) {
             return index + 1
         }
-        if (prop === actionProp) {
-            return `action #${index + 1}`
-        }
         return tu.getDataProperty(item, prop, cfg.flattenNestedObjects)
     }
 
@@ -424,12 +415,12 @@ export function visualizeArray<T extends object>(arr: T[], cfg: Partial<Visualiz
         return cfg.wallRenderOption
     }
 
-    function getItemActions(item: T, index: number) {
-        const actions = (typeof cfg.itemActions === 'function') ? cfg.itemActions(item, index) : (cfg.itemActions || {})
-        const defaultActions = cfg.noDefaultActions ? {} : {
-            raw: () => showJsonResult(`Raw data (index: ${index})`, item)
+    function getItemActions(item: T, index: number): ItemActions {
+        const actions = typeof cfg.itemActions === 'function' ? cfg.itemActions(item, index) : cfg.itemActions
+        return {
+            raw: () => showJsonResult(`Raw data (index: ${index})`, item),
+            ...actions
         }
-        return {...defaultActions, ...actions}
     }
 
     async function runItemAction(name: string, action: () => unknown) {
@@ -443,31 +434,13 @@ export function visualizeArray<T extends object>(arr: T[], cfg: Partial<Visualiz
         }
     }
 
-    function createActionArea(item: T, index: number) {
-        const allActions = getItemActions(item, index)
-        const container = createElement(null, 'div', ['uu-va-actions', 'd-flex', 'gap-2'])
-        for (const [name, action] of Object.entries(allActions)) {
-            const btn = createElement(container, 'a', ['uu-va-action', 'me-2'], name)
-            btn.style.cursor = 'pointer'
-            btn.onclick = async (event) => {
-                event.stopPropagation()
-                await runItemAction(name, () => action(item, index))
-            }
-        }
-        return container
-    }
-
     const generalPropFormatter = (item: T, prop: string, dataIndex: number) => {
         const value = getPropValue(item, prop, dataIndex)
-        if (typeof value === 'object' && value !== null) {
-            // return createJsonView(JSON.stringify(value, null, 2))
-            return tu.stringify(value)
-        } else if (prop === actionProp) {
-            // create action buttons
-            return createActionArea(item, dataIndex)
-        } else {
-            return `${value}`
-        }
+        return typeof value === 'object' && value !== null ? tu.stringify(value) : `${value}`
+    }
+
+    function hasFieldFormatter(prop: string) {
+        return getActiveViewRenderOption()?.propOptions?.[prop]?.formatter ?? cfg.renderOption?.propOptions?.[prop]?.formatter
     }
 
     // returns an html element for the given prop of the given item
@@ -549,24 +522,12 @@ export function visualizeArray<T extends object>(arr: T[], cfg: Partial<Visualiz
     function calculateProps() {
         const allProps = tu.dataProperties(arr, cfg.flattenNestedObjects)
         const presentationProps = cfg.renderOption?.props ?? []
-        const allPropsWithRaw = [
-            rawIndexProp,
-            ...presentationProps,
-            ...allProps.filter(p => !presentationProps.includes(p)),
-            actionProp
-        ].filter(v => !!v) as string[]
-        let meaningfulProps = allProps
-        const hideUniformProps = cfg.hideUniformProps ?? true
-        if (hideUniformProps && arr.length > 1) {
-            meaningfulProps = allProps.filter(hasDifferentValues)
-        }
-        const meaningfulPropsWithRaw = [
-            rawIndexProp,
-            ...presentationProps,
-            ...meaningfulProps.filter(p => !presentationProps.includes(p)),
-            actionProp
-        ].filter(v => !!v) as string[]
-
+        const leading = [rawIndexProp, ...presentationProps].filter(Boolean)
+        const remaining = allProps.filter(prop => prop && !presentationProps.includes(prop))
+        const allPropsWithRaw = [...leading, ...remaining]
+        const meaningfulPropsWithRaw = (cfg.hideUniformProps ?? true) && arr.length > 1
+            ? [...leading, ...remaining.filter(hasDifferentValues)]
+            : allPropsWithRaw
         return { allPropsWithRaw, meaningfulPropsWithRaw }
     }
 
@@ -579,8 +540,7 @@ export function visualizeArray<T extends object>(arr: T[], cfg: Partial<Visualiz
         const stateProps = state.renderStyle === 'table' ? state.tableProps : state.renderStyle === 'tile' ? state.tileProps : state.wallProps
         if (stateProps) return stateProps
         const viewOption = getActiveViewRenderOption()
-        const props = viewOption?.props || cfg.renderOption?.props || meaningfulPropsWithRaw
-        return actionProp && !props.includes(actionProp) ? [...props, actionProp] : props
+        return viewOption?.props ?? cfg.renderOption?.props ?? meaningfulPropsWithRaw
     }
 
     function renderItem(item: T, index: number) {
@@ -828,11 +788,10 @@ export function visualizeArray<T extends object>(arr: T[], cfg: Partial<Visualiz
                     card.appendChild(header)
                 }
 
-                // const cardBody = createElement(card, 'div', ['card-body', 'd-flex', 'flex-column', 'gap-2'])
-                for (const [j, prop] of getVisibleProps().entries()) {
-                    if (!getPropValue(item, prop, dataIndex)) continue
+                for (const prop of getVisibleProps()) {
+                    if (!getPropValue(item, prop, dataIndex) && !hasFieldFormatter(prop)) continue
                     const row = createElement(card, 'div', ['uu-va-tile-row'])
-                    if (!cfg.tileRenderOption?.hidePropName && prop !== actionProp) {
+                    if (!cfg.tileRenderOption?.hidePropName) {
                         createElement(row, 'span', ['uu-va-tile-name'], `${prop}: `, { opacity: '0.35' })
                     }
                     card.classList.add('uu-va-tile')
@@ -897,7 +856,7 @@ export function visualizeArray<T extends object>(arr: T[], cfg: Partial<Visualiz
             })
             for (const prop of getVisibleProps()) {
                 const val = getPropValue(item, prop, dataIndex)
-                if (val === undefined || val === null) continue
+                if (val == null && !hasFieldFormatter(prop)) continue
                 const row = createElement(overlay, 'div', ['uu-va-wall-row'])
                 createElement(row, 'span', ['uu-va-wall-name'], `${prop}: `, { fontWeight: 'bold', opacity: '0.75' })
                 createElement(row, 'span', ['uu-va-wall-value'], renderPropValue(item, prop, dataIndex))
@@ -1156,7 +1115,7 @@ export function visualizeArray<T extends object>(arr: T[], cfg: Partial<Visualiz
             showOrder: true,
             selectionPresets: [{
                 label: 'Select differing props',
-                select: () => allPropsWithRaw.filter(prop => prop === rawIndexProp || prop === actionProp || hasDifferentValues(prop))
+                select: () => allPropsWithRaw.filter(prop => prop === rawIndexProp || hasDifferentValues(prop))
             }],
             styleModifier: (item, elem) => {
                 if (item === rawIndexProp) {
