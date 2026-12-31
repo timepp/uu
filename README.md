@@ -232,7 +232,7 @@ recreation (including already loaded products), but reset on page reload.
 `visualizeArray()` groups view switching, filters, counts, and options in the data
 toolbar. The view toolbar holds fields, sorting, and paging. Choose
 **Move View Toolbar Inline** or **Move View Toolbar Below** in Options to place it
-beside or below the data toolbar. The default is below. The side-by-side layout
+beside or below the data toolbar. The default inline layout
 places view controls between the filter and Options and wraps on narrow screens.
 The eye icon matches the active view's accent color. The columns button selects
 visible fields for that view. A `stateKey` saves the layout across recreations.
@@ -241,10 +241,41 @@ its arrow points up when expanded and down when collapsed.
 Each view has its own visible fields; table, tile, and wall share sorting,
 selection, and paging.
 
-`visualizeArray()` shows synchronized paging controls in the toolbar and below
+Built-in views show synchronized paging controls in the toolbar and below
 the data, with the bottom controls aligned to the right.
 
-The text filter accepts text searches and JavaScript expressions with explicit
+Use `customViews` to add views alongside `renderStyles`. Each `render` receives
+all matching items in input order after text and property filtering. Custom
+views own their sorting, controls, and paging. The switcher reuses each rendered
+element until filtering or loading more data changes the input. A `stateKey`
+restores the active view by ID. Use unique, nonempty IDs distinct from `table`,
+`tile`, and `wall`. Set `renderStyles: []` for a custom-only switcher.
+
+```typescript
+uu.visualizeArray(items, {
+    customViews: [{
+        id: 'summary',
+        title: 'Summary',
+        icon: 'fa-chart-bar',
+        accentColor: '#b45309',
+        render: matches => {
+            const summary = document.createElement('div')
+            summary.textContent = `Total: ${matches.length}`
+            return summary
+        }
+    }]
+})
+```
+
+With `onFilterChange`, an explicit `filter` (including `''`) takes precedence
+over saved text. The callback receives changes committed with Enter. Custom
+views receive the committed text as the second argument to `render`. Set
+`persistPropertyFilters: false` to keep property selections local to the instance.
+Use `filterArray(items, text, options)` for a preview with the same text and
+expression rules. `isFilterExpression(text)` identifies JavaScript expressions.
+Validate expressions from external sources before passing them to either API.
+
+The default text filter accepts text searches and JavaScript expressions with explicit
 property access, such as `item.price > 100` or `item.enabled`. Typing `item.`
 opens property completion displaying property names. The text after `item.`
 matches any position in a property name, case-insensitively. Candidates
@@ -491,9 +522,9 @@ Comparison table settings are saved using the state key
 `uu-comparison-result-table`. On first use, `initialFilterProps: ['allSame']`
 shows the `allSame` property filter without preselecting a value.
 
-The `(Actions)` property is included by default but can be hidden in the visible
-properties dialog, independently for each view mode. Hiding this property does
-not remove selection actions from the options menu.
+Item actions are available from the context menu. `actionProp` defaults to `''`.
+Set `actionProp: '(Actions)'` to also show them as a property. Its visibility
+can be adjusted independently for each view in the visible properties dialog.
 
 `tileRenderOption.header` accepts a callback returning an `HTMLElement`.
 Use `header: item => uu.createHeader(uu.stringToColor(item.name))` for a colored

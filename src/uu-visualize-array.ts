@@ -62,9 +62,18 @@ export type RenderOption<T extends object> = {
     onItemClick?: (item: T, dataIndex: number) => tu.MaybePromise<boolean | undefined>
     itemStyle?: (item: T, dataIndex: number) => Partial<CSSStyleDeclaration> | undefined
 }
+export type CustomView<T extends object> = {
+    id: string
+    title: string
+    icon: string
+    accentColor?: string
+    render: (items: T[], filter: string) => HTMLElement
+}
+
 export type VisualizeConfig<T extends object> = {
     // the default render style is 'table'
     renderStyles: ('table' | 'tile' | 'wall')[]
+    customViews?: CustomView<T>[]
 
     showPropSelector: boolean
     showSortButton: boolean
@@ -87,10 +96,7 @@ export type VisualizeConfig<T extends object> = {
     // set it to empty string to hide raw index
     rawIndexProp: string
 
-    // If not empty, an additional prop will be shown with the given name, which contains actions for each item
-    // note: this prop can be hide / sort as well
-    // default: (Actions)
-    // set it to empty string to hide action prop
+    // Set a non-empty name to show item actions as a property.
     actionProp: string
 
     noDefaultActions: boolean
@@ -123,6 +129,8 @@ export type VisualizeConfig<T extends object> = {
 
     // Initial text search or JavaScript expression using explicit item or util access.
     filter: string
+    onFilterChange?: (filter: string) => void
+    persistPropertyFilters?: boolean
 
     // Keys supply function names and optional display signatures, available through util.
     filterUtils: Readonly<Record<string, (...args: never[]) => unknown>>
@@ -279,10 +287,13 @@ function parseFilterFunctions<F extends (...args: never[]) => unknown>(
     return functions
 }
 
-export function visualizeArray<T extends object>(arr: T[], cfg: Partial<VisualizeConfig<T>> = {}): HTMLDivElement {
-    if (arr.length === 0) {
-        return createElement(null, 'div', ['uu-va', 'uu-va-empty', 'uu-is-empty', 'alert', 'alert-info', 'mb-0'], 'Data is empty.')
-    }
+type ArrayFilterOptions<T extends object> = Partial<Pick<VisualizeConfig<T>, 'itemFilter' | 'filterUtils' | 'filterItemMethods'>>
+
+export function isFilterExpression(text: string) {
+    return /\b(?:item|util)(?:\.|\[)/.test(text)
+}
+
+function createFilterContext<T extends object>(arr: T[], cfg: ArrayFilterOptions<T>) {
     const filterItemMethods = parseFilterFunctions(cfg.filterItemMethods, 'item method')
     const filterUtilityFunctions = parseFilterFunctions(cfg.filterUtils, 'utility')
     if (!filterUtilityFunctions.has('bin')) {
@@ -307,13 +318,48 @@ export function visualizeArray<T extends object>(arr: T[], cfg: Partial<Visualiz
                 ? methods.get(property) : Reflect.get(target, property, target)
         })
     }
+    function predicate(text: string) {
+        if (isFilterExpression(text)) {
+            const evaluate = new Function('item', 'util', `"use strict"; return (${text})`) as (item: T, util: typeof filterUtils) => unknown
+            return (item: T) => Boolean(evaluate(getFilterItem(item), filterUtils))
+        }
+        const terms = text.split(' ')
+        return (item: T) => terms.every(term => cfg.itemFilter?.(item, term) ?? (tu.fuzzyFind(item, term, false) !== null))
+    }
+    return {predicate, filterUtils, filterItemMethods, filterUtilityFunctions, getFilterItem, validateFilterItemMethods}
+}
+
+export function filterArray<T extends object>(items: T[], text: string, options: ArrayFilterOptions<T> = {}) {
+    const query = text.trim()
+    return query ? items.filter(createFilterContext(items, options).predicate(query)) : items
+}
+
+export function visualizeArray<T extends object>(arr: T[], cfg: Partial<VisualizeConfig<T>> = {}): HTMLDivElement {
+    if (arr.length === 0) {
+        return createElement(null, 'div', ['uu-va', 'uu-va-empty', 'uu-is-empty', 'alert', 'alert-info', 'mb-0'], 'Data is empty.')
+    }
+    const {predicate, filterUtils, filterItemMethods, filterUtilityFunctions, getFilterItem, validateFilterItemMethods} = createFilterContext(arr, cfg)
     ensureArrayStyles()
 
     // helper functions
     const toArrow = (s: string) => s === 'asc' ? '⬆️' : '⬇️'
-    const renderStyles = cfg.renderStyles || ['table', 'tile', 'wall']
+    const builtIns = {
+        table: { title: 'Table', icon: 'fa-table' },
+        tile: { title: 'Tile', icon: 'fa-grip-horizontal' },
+        wall: { title: 'Wall', icon: 'fa-image' }
+    }
+    const renderStyles = cfg.renderStyles ?? ['table', 'tile', 'wall']
+    const customViews = new Map<string, CustomView<T>>()
+    for (const custom of cfg.customViews ?? []) {
+        if (!custom.id.trim() || Object.hasOwn(builtIns, custom.id) || customViews.has(custom.id)) {
+            throw new TypeError(`Invalid or duplicate custom view id: "${custom.id}"`)
+        }
+        customViews.set(custom.id, custom)
+    }
+    const viewIds = [...renderStyles, ...customViews.keys()]
+    if (!viewIds.length) throw new TypeError('visualizeArray requires at least one view')
     const rawIndexProp = cfg.rawIndexProp ?? '#'
-    const actionProp = cfg.actionProp ?? '(Actions)'
+    const actionProp = cfg.actionProp ?? ''
     const selectedIndexes = new Set<number>()
     const selectionElements = new Map<number, HTMLElement>()
     let activeContextMenu: { menu: HTMLElement, toggle: () => HTMLElement | undefined } | undefined
@@ -348,12 +394,18 @@ export function visualizeArray<T extends object>(arr: T[], cfg: Partial<Visualiz
         pageSize: cfg.pageSize,
         currentPage: 0,
         propertyFilterExpanded: (cfg.initialFilterProps?.length ?? 0) > 0,
-        stackedToolbars: true,
-        renderStyle: renderStyles[0],
+        stackedToolbars: false,
+        renderStyle: viewIds[0],
         tableProps: undefined as string[] | undefined,
         tileProps: undefined as string[] | undefined,
         wallProps: undefined as string[] | undefined,
     }, () => { })
+
+    if (!viewIds.includes(state.renderStyle)) state.renderStyle = viewIds[0]
+    if (cfg.onFilterChange && cfg.filter !== undefined && state.filter !== cfg.filter) {
+        state.filter = cfg.filter
+        state.currentPage = 0
+    }
 
     // get prop value
     function getPropValue(item: T, prop: string, index: number) {
@@ -673,7 +725,6 @@ export function visualizeArray<T extends object>(arr: T[], cfg: Partial<Visualiz
             initialFilterProps: ['allSame'],
             renderStyles: ['table'],
             rawIndexProp: '',
-            actionProp: '',
             hideUniformProps: false,
             renderOption: { props: ['prop', 'allSame', ...objects.map(({ name }) => name)] },
             tableRenderOption: {
@@ -869,6 +920,8 @@ export function visualizeArray<T extends object>(arr: T[], cfg: Partial<Visualiz
     let textFilteredData = allData
     let filteredData = allData
     let data = allData
+    let pageReady = false
+    const customContent = new Map<string, HTMLElement>()
     const pager = new Pager(data.length, state.pageSize && state.pageSize > 0 ? state.pageSize : Infinity, (page, pageSize) => {
         state.currentPage = page
         // Zero survives JSON serialization and distinguishes disabled paging from an unset default.
@@ -878,26 +931,23 @@ export function visualizeArray<T extends object>(arr: T[], cfg: Partial<Visualiz
     const pagerElem = pager.getElement()
 
     // overall dom
-    const view = createElement(null, 'div', ['uu-va', 'border', 'p-2'])
+    const view = createElement(null, 'div', ['uu-va'])
     const toolbar = createElement(view, 'div', ['uu-va-toolbar', 'd-flex', 'flex-wrap', 'gap-1', 'mb-2'])
     const dataToolbar = createElement(toolbar, 'div', ['uu-va-data-toolbar', 'd-flex', 'flex-grow-1', 'align-items-center', 'gap-1'])
     const viewToolbar = createElement(toolbar, 'div', ['uu-va-view-toolbar', 'd-flex'])
     createElement(viewToolbar, 'span', ['uu-va-view-hint', 'input-group-text'], fa('fa-eye'), {}, { title: 'View settings' })
     const viewControls = createElement(viewToolbar, 'div', ['uu-va-view-controls', 'd-flex', 'flex-grow-1', 'flex-wrap', 'gap-1', 'px-1'])
-    const enabledRenderStyleIcons = renderStyles.map(s => {
-        if (s === 'table') return fa('fa-table')
-        if (s === 'tile') return fa('fa-grip-horizontal')
-        if (s === 'wall') return fa('fa-image')
-        return document.createElement('span')
+    const views = [...renderStyles.map(style => builtIns[style]), ...customViews.values()]
+    const viewToggle = createToggleBar(views.map(v => fa(v.icon)), viewIds.indexOf(state.renderStyle), index => {
+        if (state.renderStyle === viewIds[index]) return
+        state.renderStyle = viewIds[index]
+        renderView()
     })
-    const viewToggle = createToggleBar(enabledRenderStyleIcons, renderStyles.indexOf(state.renderStyle), (v) => {
-        const nextRenderStyle = renderStyles[v]
-        if (state.renderStyle === nextRenderStyle) return
-        state.renderStyle = nextRenderStyle
-        renderPage()
+    viewToggle.querySelectorAll('button').forEach((button, index) => {
+        button.title = button.ariaLabel = views[index].title
     })
     viewToggle.classList.add('uu-va-view', 'flex-shrink-0')
-    if (renderStyles.length > 1) dataToolbar.appendChild(viewToggle)
+    if (views.length > 1) dataToolbar.appendChild(viewToggle)
     const filterGroup = createElement(dataToolbar, 'div', ['uu-va-filter-group', 'input-group', 'flex-grow-1'], '', { minWidth: '0' })
     createElement(filterGroup, 'span', ['uu-va-filter-hint', 'input-group-text'], fa('fa-filter'))
     const filter = createElement(filterGroup, 'input', ['uu-va-filter', 'form-control'], '', {
@@ -940,6 +990,7 @@ export function visualizeArray<T extends object>(arr: T[], cfg: Partial<Visualiz
     })
     pagerElem.classList.add('uu-va-pager', 'ms-auto')
     viewControls.appendChild(pagerElem)
+    const filterError = createElement(view, 'div', ['uu-va-filter-error', 'text-danger'], '', {}, { role: 'alert' })
     const propertyFilterArea = createElement(view, 'div', ['uu-va-pf', 'mb-1'])
     syncPropertyFilterPanel()
     const dataContainer = createElement(view, 'div', ['uu-va-data'])
@@ -948,73 +999,83 @@ export function visualizeArray<T extends object>(arr: T[], cfg: Partial<Visualiz
     bottomPagerElem.classList.add('uu-va-pager')
     footer.appendChild(bottomPagerElem)
 
-    const propertyFilter = new PropertyFilter<T>(propertyFilterArea, allData.map(v => v.item), cfg.stateKey ? `${cfg.stateKey}:property-filter` : '', {
+    const propertyKey = cfg.stateKey && cfg.persistPropertyFilters !== false ? `${cfg.stateKey}:property-filter` : ''
+    const propertyFilter = new PropertyFilter<T>(propertyFilterArea, allData.map(v => v.item), propertyKey, {
         initialProperties: cfg.initialFilterProps,
         flattenNestedObjects: cfg.flattenNestedObjects,
         expressionUtils: filterUtils,
         getExpressionItem: getFilterItem,
         expressionSuggestions: getExpressionSuggestions,
-        onChange: () => {
-            applyPropertyFilter()
-            sortAndPage()
-        }
+        onChange: () => applyPropertyFilter()
     })
 
     filter.value = state.filter || ''
 
-    function renderPage() {
-        const {startIndex, endIndex} = pager.getPageRange(pager.currentPage)
-        propSelectorBtn.title = propSelectorBtn.ariaLabel = `Select fields for ${state.renderStyle}`
-        selectionElements.clear()
+    function renderView() {
+        const custom = customViews.get(state.renderStyle)
         view.classList.toggle('uu-va-view-table', state.renderStyle === 'table')
         view.classList.toggle('uu-va-view-tiles', state.renderStyle === 'tile')
         view.classList.toggle('uu-va-view-wall', state.renderStyle === 'wall')
+        toolbar.style.setProperty('--uu-view-accent', custom?.accentColor ?? '')
+        if (custom) {
+            viewToolbar.remove()
+            footer.remove()
+            selectionElements.clear()
+            let content = customContent.get(custom.id)
+            if (!content) {
+                content = custom.render(filteredData.map(row => row.item), state.filter)
+                customContent.set(custom.id, content)
+            }
+            dataContainer.replaceChildren(content)
+            return
+        }
+        if (!viewToolbar.parentNode) {
+            dataToolbar.after(viewToolbar)
+            view.appendChild(footer)
+        }
+        propSelectorBtn.title = propSelectorBtn.ariaLabel = `Select fields for ${state.renderStyle}`
+        if (pageReady) renderPage()
+        else sortAndPage(state.currentPage)
+    }
+
+    function renderPage() {
+        const {startIndex, endIndex} = pager.getPageRange(pager.currentPage)
+        selectionElements.clear()
         dataContainer.replaceChildren()
         dataContainer.appendChild(getRenderer()(startIndex, endIndex))
     }
 
-    function applyFilterAndSort(page = 0) {
+    function applyFilters(page = 0) {
         applyTextFilter(state.filter || '')
-        applyPropertyFilter()
-        sortAndPage(page)
+        applyPropertyFilter(page)
     }
 
     function applyTextFilter(s: string) {
         let hasFilterError = false
+        filterError.textContent = ''
         s = s.trim()
         if (s === '') {
             textFilteredData = allData
         } else {
-            const isExpr = /\b(?:item|util)(?:\.|\[)/.test(s)
-            if (isExpr) {
-                // advanced filter, we compile this as a function
-                const funcCode = `"use strict"; return (${s})`
-                try {
-                    const filterFunc = new Function('item', 'util', funcCode) as (item: T, util: typeof filterUtils) => unknown
-                    textFilteredData = allData.filter(v => {
-                        try {
-                            return filterFunc(getFilterItem(v.item), filterUtils)
-                        } catch (e) {
-                            if (!hasFilterError) console.error('invalid filter expression', e)
-                            hasFilterError = true
-                            return false
-                        }
-                    })
-                } catch (e) {
-                    console.error('invalid filter code', e)
-                    hasFilterError = true
-                    textFilteredData = []
-                }
-            } else {
-                textFilteredData = allData
-                const itemFilter = (item: T, filter: string) => {
-                    const r = cfg.itemFilter ? cfg.itemFilter(item, filter) : undefined
-                    if (r !== undefined) return r
-                    return tu.fuzzyFind(item, filter, false) !== null
-                }
-                for (const c of s.split(' ')) {
-                    textFilteredData = textFilteredData.filter(v => itemFilter(v.item, c))
-                }
+            function reportError(error: unknown) {
+                if (hasFilterError) return
+                hasFilterError = true
+                console.error('Invalid filter', error)
+                filterError.textContent = `Filter error: ${error instanceof Error ? error.message : String(error)}`
+            }
+            try {
+                const matches = predicate(s)
+                textFilteredData = allData.filter(({item}) => {
+                    try {
+                        return matches(item)
+                    } catch (error) {
+                        reportError(error)
+                        return false
+                    }
+                })
+            } catch (error) {
+                reportError(error)
+                textFilteredData = []
             }
         }
         propertyFilter.setItems(textFilteredData.map(v => v.item))
@@ -1023,12 +1084,16 @@ export function visualizeArray<T extends object>(arr: T[], cfg: Partial<Visualiz
         view.classList.toggle('uu-has-filter', s !== '')
     }
 
-    function applyPropertyFilter() {
+    function applyPropertyFilter(page = 0) {
         const filteredItems = new Set(propertyFilter.getFilteredItems(textFilteredData.map(v => v.item)))
         filteredData = textFilteredData.filter(v => filteredItems.has(v.item))
         counts.replaceChildren()
         createElement(counts, 'span', ['uu-va-count-value'], `${filteredData.length} / ${arr.length}`)
         filterToggle.classList.toggle('text-success', propertyFilter.getSummary().length > 0)
+        customContent.clear()
+        pageReady = false
+        state.currentPage = page
+        renderView()
     }
 
     const zhCollator = new Intl.Collator('zh-Hans-CN', { sensitivity: 'base' })
@@ -1074,6 +1139,7 @@ export function visualizeArray<T extends object>(arr: T[], cfg: Partial<Visualiz
                 return 0
             })
         }
+        pageReady = true
         pager.setTotalItems(data.length)
         pager.gotoPage(page)
     }
@@ -1244,21 +1310,24 @@ export function visualizeArray<T extends object>(arr: T[], cfg: Partial<Visualiz
 
     filter.addEventListener('keydown', (e) => {
         if (!e.defaultPrevented && !e.isComposing && e.keyCode !== 229 && e.key === 'Enter' && !e.shiftKey) {
-            const v = filter.value
-            state.filter = v
-            applyFilterAndSort()
+            const changed = state.filter !== filter.value
+            state.filter = filter.value
+            applyFilters()
+            if (changed) cfg.onFilterChange?.(state.filter)
         }
     })
 
-    const dropdownActions: Record<string, () => tu.MaybePromise<unknown>> = {
-        'Charts': async () => {
+    const dataActions: DropdownAction[] = [
+        { name: 'Charts', action: async () => {
             const info = tu.getPropStat(arr, cfg.flattenNestedObjects)
-            // const goodInfo = info.filter(v => v.uniqueValues.length <= 200)
             const content = await renderDataInsights(info, cfg.onPropertyValueClick)
             showDialog<string>('Charts', content)
-        },
-        'Select Props': () => selectProps(),
-        'Change Page Size': async () => {
+        } },
+        { name: 'View Original Data', action: () => showJsonResult('Original Data', arr) }
+    ]
+    const viewActions: DropdownAction[] = [
+        { name: 'Select Props', action: selectProps },
+        { name: 'Change Page Size', action: async () => {
             const v = await prompt('Page Size', 'Enter number of items per page (enter 0 or negative number to disable paging)', `${state.pageSize ?? 20}`)
             if (v) {
                 const n = parseInt(v)
@@ -1267,12 +1336,10 @@ export function visualizeArray<T extends object>(arr: T[], cfg: Partial<Visualiz
                     pager.gotoPage(0)
                 }
             }
-        },
-        'View Original Data': () => {
-            showJsonResult('Original Data', arr)
-        }
-    }
+        } }
+    ]
     function getContextMenuActions(mode: 'options' | 'item' = 'options'): DropdownAction[] {
+        if (customViews.has(state.renderStyle)) return dataActions
         const selectionControls: DropdownAction[] = [
             { name: 'Select All', action: () => {
                 for (const { index } of data) selectedIndexes.add(index)
@@ -1312,7 +1379,7 @@ export function visualizeArray<T extends object>(arr: T[], cfg: Partial<Visualiz
             : [selectionControls, [...itemActions, ...selectionActions]]
         if (mode === 'options') {
             sections.unshift([
-                ...Object.entries(dropdownActions).map(([name, action]) => ({ name, action })),
+                ...dataActions, ...viewActions,
                 { name: state.stackedToolbars ? 'Move View Toolbar Inline' : 'Move View Toolbar Below', action: () => {
                     state.stackedToolbars = !state.stackedToolbars
                     syncToolbarLayout()
@@ -1349,7 +1416,7 @@ export function visualizeArray<T extends object>(arr: T[], cfg: Partial<Visualiz
                     arr.forEach((item, index) => allData.push({ item, index }));
                     ({ allPropsWithRaw, meaningfulPropsWithRaw } = calculateProps());
                     expressionProperties = tu.dataProperties(arr, cfg.flattenNestedObjects)
-                    applyFilterAndSort()
+                    applyFilters()
                 } else {
                     loadMoreBtn.disabled = true
                 }
@@ -1364,6 +1431,6 @@ export function visualizeArray<T extends object>(arr: T[], cfg: Partial<Visualiz
 
     // logic start here
     syncRegionExistence()
-    applyFilterAndSort(state.currentPage)
+    applyFilters(state.currentPage)
     return view
 }

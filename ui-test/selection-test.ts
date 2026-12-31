@@ -35,6 +35,7 @@ export async function runSelectionTests() {
     function create(config: Partial<VisualizeConfig<Item>> = {}) {
         const view = visualizeArray(items, {
             renderStyles: ['table'],
+            actionProp: '(Actions)',
             renderOption: { props: ['id', 'group'] },
             itemActions: (item, index) => ({
                 [`Inspect ${item.id}`]: () => { actionResult = `${item.id}:${index}` },
@@ -440,6 +441,7 @@ export async function runSelectionTests() {
             { id: 2, same: true, nested: { value: 'b' }, values: [1, 2] },
         ]
         view = visualizeArray(propItems, {
+            actionProp: '(Actions)',
             renderStyles: ['table'],
             flattenNestedObjects: true,
             hideUniformProps: false,
@@ -475,7 +477,7 @@ export async function runSelectionTests() {
         await action(view, 'Select Props')
         propDialog = element<HTMLDialogElement>(document, 'dialog:has(.uu-selection)')
         element(propDialog, '.uu-selection-preset').click()
-        assert(selectedProps() === '#,(Actions)', 'A single item has no differing data properties')
+        assert(selectedProps() === '#', 'A single item has no differing data properties')
         element(propDialog, '.uu-dialog-close').click()
 
         for (const key of comparisonState.keys()) localStorage.removeItem(key)

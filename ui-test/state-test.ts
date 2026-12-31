@@ -63,11 +63,13 @@ export async function runStateTests() {
 
     try {
         let view = create(items, { renderStyles: ['table', 'tile'] })
+        assert(getComputedStyle(element(view, '.uu-va-toolbar')).flexDirection === 'row', 'View toolbar defaults to inline')
         element(view, '.uu-pager-next').click()
         element(view, '.uu-pager-next').click()
         const row = element(view, '.uu-va-table-row')
         const checkbox = element<HTMLInputElement>(row, '.uu-va-select-checkbox')
         checkbox.click()
+        await chooseOption(view, 'Move View Toolbar Below')
         await chooseOption(view, 'Move View Toolbar Inline')
         const controls = element(view, '.uu-va-view-toolbar')
         const dataToolbar = element(view, '.uu-va-data-toolbar')
@@ -76,6 +78,7 @@ export async function runStateTests() {
         const filterHeight = element(view, '.uu-va-filter-group').offsetHeight
         assert(controls.offsetHeight === filterHeight, 'Inline view toolbar including its frame matches the filter height')
         view.style.removeProperty('width')
+        view.querySelectorAll<HTMLElement>('.uu-va-view button').forEach(button => button.style.transition = 'none')
         const accent = () => getComputedStyle(element(view, '.uu-va-view .uu-is-active')).backgroundColor
         const tableAccent = accent()
         const viewHint = element(controls, '.uu-va-view-hint')
@@ -93,6 +96,7 @@ export async function runStateTests() {
         assert(element(view, '.uu-pager-status').textContent === '3 / 4', 'Pager matches restored rows')
 
         view = create(items.slice(0, 4))
+        assert(getComputedStyle(element(view, '.uu-va-toolbar')).flexDirection === 'column', 'Recreation preserves the stacked layout')
         assert(firstId(view) === '4', 'Shrinking data clamps to the last page')
         view = create()
         assert(firstId(view) === '4', 'Clamped page is persisted')
@@ -151,8 +155,52 @@ export async function runStateTests() {
         }))
         view = create()
         assert(firstId(view) === '8', 'Page restoration happens after property filtering')
+        const customViews = [{
+            id: 'summary', title: 'Summary', icon: 'fa-chart-bar',
+            render(matches: Item[]) {
+                const summary = document.createElement('output')
+                summary.textContent = matches.map(item => item.id).join(',')
+                return summary
+            }
+        }]
+        view = create(items, { customViews })
+        element(view, '.uu-va-view button:last-child').click()
+        const summary = element(view, 'output')
+        assert(summary.textContent === '2,4,6,8,10,12', 'Custom view receives all property matches across pages')
+        assert(!view.querySelector('.uu-va-view-toolbar, .uu-pager, .uu-va-footer'), 'Custom view owns its controls and paging')
+        element(view, '.uu-va-view button:first-child').click()
+        assert(firstId(view) === '8', 'Returning from a custom view preserves the built-in page')
+        element(view, '.uu-va-view button:last-child').click()
+        assert(element(view, 'output') === summary, 'Custom view keeps its own state between switches')
+        view = create(items, { customViews })
+        assert(element(view, 'output').textContent === summary.textContent, 'Recreation restores the custom view')
+        const customFilter = element<HTMLInputElement>(view, '.uu-va-filter')
+        customFilter.value = 'item.id > 4'
+        customFilter.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }))
+        assert(element(view, 'output').textContent === '6,8,10,12', 'Custom view combines text and property filters')
         element(view, '.uu-pf-value').click()
-        assert(element(view, '.uu-pager-status').textContent === '1 / 4', 'Property filter changes reset the page')
+        assert(element(view, 'output').textContent === '5,6,7,8,9,10,11,12', 'Changing property filters refreshes the custom view')
+        view = create()
+        assert(firstId(view) === '5', 'A missing custom view falls back to the first available view')
+        assert(element(view, '.uu-pager-status').textContent === '1 / 3', 'Filtering in a custom view resets the built-in page')
+
+        view = create(items, {
+            stateKey: '',
+            sortBy: [{ prop: 'id', order: 'desc' }],
+            customViews: [{
+                id: 'nested', title: 'Nested', icon: 'fa-star',
+                render: matches => visualizeArray(matches, {
+                    renderStyles: ['table'], renderOption: { props: ['id'] }, pageSize: 5
+                })
+            }]
+        })
+        assert(firstId(view) === '12', 'Built-in view applies descending sort')
+        element(view, '.uu-va-view button:last-child').click()
+        assert(firstId(view) === '1' && view.querySelectorAll('.uu-va-table-row').length === 5, 'Nested view owns sorting and page size')
+        element(view, '.uu-pager-next').click()
+        assert(firstId(view) === '6', 'Nested pager advances independently')
+        element(view, '.uu-va-view button:first-child').click()
+        assert(firstId(view) === '12', 'Nested paging preserves the outer page and sort')
 
         localStorage.setItem(stateKey, JSON.stringify({ pageSize: 2 }))
         view = create()
@@ -166,6 +214,20 @@ export async function runStateTests() {
         view = create(items, { stateKey: '' })
         assert(firstId(view) === '1', 'Unkeyed views do not restore the page')
         assert(element(view, '.uu-va-pf').style.display === 'none', 'Unkeyed views do not restore panel state')
+
+        const changes: string[] = []
+        const controlled = {
+            onFilterChange: (text: string) => changes.push(text),
+            persistPropertyFilters: false,
+        }
+        localStorage.setItem(stateKey, JSON.stringify({filter: 'stale', currentPage: 2}))
+        view = create(items, {...controlled, filter: ''})
+        assert(firstId(view) === '1' && !changes.length, 'An explicit empty filter overrides stored text and page without notifying')
+        const controlledInput = element<HTMLInputElement>(view, '.uu-va-filter')
+        controlledInput.value = 'item.id === 5'
+        controlledInput.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }))
+        assert(firstId(view) === '5' && changes.join() === 'item.id === 5', 'A committed filter notifies its owner')
+        localStorage.removeItem(stateKey)
 
         async function actionColumnOption(view: HTMLElement) {
             element(view, '.uu-va-props-btn').click()
@@ -195,10 +257,13 @@ export async function runStateTests() {
                 wallRenderOption: { imageUrl: () => 'data:image/svg+xml,<svg xmlns="http://www.w3.org/2000/svg"/>' },
             }
             view = create(items, config)
-            assert(!!view.querySelector('.uu-va-actions'), `${style}: actions are shown by default`)
+            assert(!view.querySelector('.uu-va-actions'), `${style}: actions are hidden by default`)
+            config.actionProp = '(Actions)'
+            view = create(items, config)
+            assert(!!view.querySelector('.uu-va-actions'), `${style}: a named action property shows actions`)
             assert(props.join(',') === 'id,group', `${style}: rendering does not mutate configured properties`)
             const option = await actionColumnOption(view)
-            assert(option.classList.contains('uu-is-selected'), `${style}: dialog reflects the default actions column`)
+            assert(option.classList.contains('uu-is-selected'), `${style}: dialog reflects the configured actions column`)
             option.click()
             await finishPropSelection('OK')
             assert(!view.querySelector('.uu-va-actions'), `${style}: unchecking actions hides the column`)
@@ -222,7 +287,7 @@ export async function runStateTests() {
             await finishPropSelection('OK')
             assert(!view.querySelector('.uu-va-actions'), `${style}: an empty column selection does not force actions back`)
         }
-        view = create(items, { stateKey: '', renderStyles: ['table', 'tile', 'wall'] })
+        view = create(items, { stateKey: '', renderStyles: ['table', 'tile', 'wall'], actionProp: '(Actions)' })
         const actionOption = await actionColumnOption(view)
         actionOption.click()
         await finishPropSelection('OK')
