@@ -234,7 +234,7 @@ toolbar. The view toolbar holds fields, sorting, and paging. Choose
 **Move View Toolbar Inline** or **Move View Toolbar Below** in Options to place it
 beside or below the data toolbar. The default inline layout
 places view controls between the filter and Options and wraps on narrow screens.
-The eye icon matches the active view's accent color. The columns button selects
+The active view button uses its view's accent color. The columns button selects
 visible fields for that view. A `stateKey` saves the layout across recreations.
 The funnel marks the text filter. The sliders button toggles property filters;
 its arrow points up when expanded and down when collapsed.
@@ -267,8 +267,11 @@ uu.visualizeArray(items, {
 })
 ```
 
+`visualizeArray()` returns an `ArrayVisualizer`, a div with a `setFilter(text)`
+method. It updates the input and applies the filter just like pressing Enter.
+Use `view.setFilter('')` to clear the text while keeping property filters.
 With `onFilterChange`, an explicit `filter` (including `''`) takes precedence
-over saved text. The callback receives changes committed with Enter. Custom
+over saved text. The callback receives changes from Enter and `setFilter`. Custom
 views receive the committed text as the second argument to `render`. Set
 `persistPropertyFilters: false` to keep property selections local to the instance.
 Use `filterArray(items, text, options)` for a preview with the same text and
@@ -285,11 +288,22 @@ in later items, and refresh when more data is loaded. With
 names are inserted using bracket notation. Enter or Tab accepts a completion;
 Enter with the popup closed applies the filter.
 
-Both text and property filter expressions include `util.bin(value, size)` and
+Text and property filter expressions share these utilities. Custom utilities
+with the same name take precedence.
+
+- `util.ext(path)` returns the case-preserving suffix after the last dot in
+  the filename, or `""` when absent. `util.ext("archive.tar.gz")` yields `"gz"`.
+- `util.dateStr(date, fmt)` formats epoch milliseconds, a `Date`, or a date
+  string in local time. A month like `2033-05` starts on the first day.
+  Missing and invalid dates yield `""`. For example,
+  `util.dateStr(item.added, "%Y-%m") === "2033-05"` selects that month.
+  Supported strftime codes: `%Y %y %m %d %e %F %H %I %p %M %S %R %T %a %A %b %B %w %u %j %s %z %%`,
+  plus `%L` for milliseconds and `%f` for microseconds.
+
+Use `util.bin(value, size)` and
 `util.bin(value, start, size)`. For example, `util.bin(item.price, 5, 10)`
 returns the string `"5-15"` for prices from `5` up to (but excluding) `15`.
-Use `util.bin(item.price, 10) === "10-20"` to match that interval. A custom `bin` utility takes
-precedence in expressions.
+Use `util.bin(item.price, 10) === "10-20"` to match that interval.
 
 Pass `filterUtils` to expose helper functions through `util`:
 
@@ -570,7 +584,8 @@ The toolbar's sorting-icon button (tooltip: `Sort settings`) opens sorting setti
 Confirm with `OK` to apply the settings. Click the sorting summary to its right
 to open the same `History` quick-selection menu as in the dialog. Selecting an
 entry immediately applies it, turns off random sorting, and returns to the first
-page. The summary is disabled while sorting history is empty.
+page. The summary shows `Natural order` for unsorted items and is disabled
+while sorting history is empty.
 Applying settings saves both the previous and new non-empty property sorts,
 including previous sorts set through initial configuration or table headers.
 History keeps the five most recent distinct entries.

@@ -1,5 +1,6 @@
 import * as tu from './tu.ts'
-import { bin, binValue, compareFilterValues, parseBin, sameBin, type Bin } from './uu-bin.ts'
+import { binValue, compareFilterValues, parseBin, sameBin, type Bin } from './uu-bin.ts'
+import { builtInFunctions } from './uu-filter-utils.ts'
 import { createElement } from './uu-dom.ts'
 import { showDialog } from './uu-dialog.ts'
 import { showSelection } from './uu-selection.ts'
@@ -206,7 +207,7 @@ export class PropertyFilter<T extends object> {
         this.items = items
         this.flattenNestedObjects = options.flattenNestedObjects ?? false
         this.valueGetters = options.valueGetters || {}
-        this.expressionUtils = { bin, ...options.expressionUtils }
+        this.expressionUtils = { ...builtInFunctions, ...options.expressionUtils }
         this.getExpressionItem = options.getExpressionItem || (item => item)
         this.expressionSuggestions = options.expressionSuggestions || (() => ({
             properties: this.availablePropertyNames,

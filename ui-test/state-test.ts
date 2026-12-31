@@ -1,4 +1,4 @@
-import { visualizeArray, type VisualizeConfig } from '../src/uu-visualize-array.ts'
+import { filterArray, visualizeArray, type VisualizeConfig } from '../src/uu-visualize-array.ts'
 
 export async function runStateTests() {
     const stateKey = `uu-state-test:${crypto.randomUUID()}`
@@ -76,16 +76,15 @@ export async function runStateTests() {
         assert(controls.previousElementSibling === dataToolbar && controls.nextElementSibling === element(view, '.uu-va-options'), 'Inline view controls follow the filter and precede Options')
         view.style.width = 'max-content'
         const filterHeight = element(view, '.uu-va-filter-group').offsetHeight
-        assert(controls.offsetHeight === filterHeight, 'Inline view toolbar including its frame matches the filter height')
+        assert(controls.offsetHeight === filterHeight, 'Inline view toolbar matches the filter height')
+        assert(controls.firstElementChild === element(view, '.uu-va-props'), 'Fields lead the view toolbar directly')
         view.style.removeProperty('width')
         view.querySelectorAll<HTMLElement>('.uu-va-view button').forEach(button => button.style.transition = 'none')
         const accent = () => getComputedStyle(element(view, '.uu-va-view .uu-is-active')).backgroundColor
         const tableAccent = accent()
-        const viewHint = element(controls, '.uu-va-view-hint')
-        assert(getComputedStyle(viewHint).color === tableAccent, 'View hint matches the active table button')
         assert(element(view, '.uu-va-table-row') === row && checkbox.checked, 'Changing layout keeps the rendered page and selection')
         element(view, '.uu-va-view button:last-child').click()
-        assert(accent() !== tableAccent && getComputedStyle(viewHint).color === accent(), 'View hint follows the active view accent')
+        assert(accent() !== tableAccent, 'The active view button retains its own accent')
         element(view, '.uu-va-view button:first-child').click()
         view = create()
         assert(getComputedStyle(element(view, '.uu-va-toolbar')).flexDirection === 'row', 'Recreation restores side-by-side toolbars')
@@ -227,6 +226,20 @@ export async function runStateTests() {
         controlledInput.value = 'item.id === 5'
         controlledInput.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }))
         assert(firstId(view) === '5' && changes.join() === 'item.id === 5', 'A committed filter notifies its owner')
+        const selected = element<HTMLInputElement>(view, '.uu-va-select-checkbox')
+        selected.click()
+        view.setFilter('item.id >= 5')
+        assert(controlledInput.value === 'item.id >= 5' && view.querySelectorAll('.uu-va-table-row').length === 3,
+            'setFilter updates the existing input and rows')
+        assert(element<HTMLInputElement>(view, '.uu-va-select-checkbox').checked, 'setFilter preserves selection')
+        view.setFilter('item.id >= 5')
+        view.setFilter('')
+        assert(firstId(view) === '1' && !controlledInput.value && changes.join() === 'item.id === 5,item.id >= 5,',
+            'Clearing restores the first page and only changes notify the owner')
+        const empty = create([], controlled)
+        empty.setFilter('test')
+        empty.setFilter('test')
+        assert(changes.length === 4 && changes[3] === 'test', 'Empty visualizers notify once per change')
         localStorage.removeItem(stateKey)
 
         const customField = {
@@ -390,7 +403,7 @@ export async function runStateTests() {
             key: 'Enter', bubbles: true, cancelable: true
         }))
         typeUtility('util.')
-        assert(Array.from(utilsView.querySelectorAll('.uu-suggestion-option')).map(option => option.textContent).join(',') === 'atLeast(value: number, minimum: number) // Numeric threshold,constant,is-even,fail,bin(value, size) or bin(value, start, size)', 'Utility completion includes custom functions and bin')
+        assert(Array.from(utilsView.querySelectorAll('.uu-suggestion-option')).map(option => option.textContent).join(',') === 'atLeast(value: number, minimum: number) // Numeric threshold,constant,is-even,fail,bin(value, size) or bin(value, start, size),ext(path),dateStr(date, fmt)', 'Utility completion includes custom and built-in functions')
         typeUtility('util.minimum')
         assert(utilsInput.getAttribute('aria-expanded') === 'false', 'Utility matching excludes signature parameters')
         typeUtility('util.threshold')
@@ -421,6 +434,15 @@ export async function runStateTests() {
         enterUtility()
         assert(firstId(utilsView) === '2' && utilsView.querySelectorAll('.uu-va-table-row').length === 1,
             'Built-in bin works alongside custom utilities')
+        const paths = ['dir.v1\\archive.tar.GZ', 'dir.v1/file', 'file.', 'file'].map(path => ({path}))
+        assert(filterArray(paths, 'util.ext(item.path) === "GZ"')[0] === paths[0] &&
+            filterArray(paths, 'util.ext(item.path) === ""').length === 3, 'Extensions use the last dot in the filename and preserve case')
+        const dates = ['2022-03-03 12:33:44.998', '2022-03-03T12:33:44.998', new Date(2022, 2, 3, 12, 33, 44, 998).getTime(),
+            '2033-05', '2022-03-43T22:49', '2022-02-29', null, ''].map(date => ({date}))
+        assert(filterArray(dates, 'util.dateStr(item.date, "%Y-%m-%d %H:%M:%S.%L") === "2022-03-03 12:33:44.998"').length === 3,
+            'Local date strings and epoch milliseconds format identically')
+        assert(filterArray(dates, 'util.dateStr(item.date, "%F") === "2033-05-01"')[0] === dates[3], 'Month-only dates start on the first local day')
+        assert(filterArray(dates, 'util.dateStr(item.date, "%Y") === ""').length === 4, 'Missing and invalid dates yield empty strings')
         typeUtility('util.fail()')
         enterUtility()
         assert(utilsInput.classList.contains('uu-has-error'), 'Utility failures use the filter error indication')

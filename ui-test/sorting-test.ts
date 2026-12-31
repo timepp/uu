@@ -277,6 +277,7 @@ export async function runSortHistoryTests() {
     try {
         const view = create()
         const hint = required<HTMLButtonElement>(view, '.uu-va-sort-hint')
+        assert(hint.textContent === 'Natural order', 'Unsorted items show the natural order summary')
         assert(hint.disabled, 'Empty history must disable the summary')
         hint.click()
         assert(!document.querySelector('.uu-dropdown'), 'Empty history must not open a menu')

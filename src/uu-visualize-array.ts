@@ -16,7 +16,7 @@ import { Pager } from './uu-pager.ts'
 import { prompt } from './uu-input.ts'
 import { showSelection } from './uu-selection.ts'
 import { PropertyFilter } from './uu-propfilter.ts'
-import { bin } from './uu-bin.ts'
+import { builtInUtilities, parseFilterFunctions } from './uu-filter-utils.ts'
 import { createExpressionEditControl } from './uu-suggestion-edit.ts'
 import { DraggableSortedContainer } from './uu-dnd.ts'
 import { withUI } from './uu-progress.ts'
@@ -186,20 +186,6 @@ function ensureArrayStyles() {
                 border-color: var(--uu-view-accent);
                 color: white;
             }
-            .uu-va-view-hint.input-group-text {
-                color: var(--uu-view-accent);
-                border-top-right-radius: 0;
-                border-bottom-right-radius: 0;
-            }
-            .uu-va-view-controls {
-                border: 1px solid var(--bs-border-color, #ced4da);
-                border-left: 0;
-                border-radius: 0 var(--bs-border-radius, .25rem) var(--bs-border-radius, .25rem) 0;
-                min-width: 0;
-            }
-            .uu-va-view-controls :is(.btn, .input-group-text) {
-                padding-block: calc(var(--bs-btn-padding-y, .375rem) - 1px);
-            }
             .uu-va-toolbar:not(.flex-column) > .uu-va-data-toolbar:has(> .uu-va-filter-group) {
                 flex-basis: 20rem;
             }
@@ -268,20 +254,6 @@ function ensureArrayStyles() {
     registerDomResource(style, 'uu-visualize-array', 'style', `#${styleId}`, 'array-styles')
 }
 
-function parseFilterFunctions<F extends (...args: never[]) => unknown>(
-    definitions: Readonly<Record<string, F>> | undefined,
-    kind: 'item method' | 'utility'
-) {
-    const functions = new Map<string, { label: string, fn: F }>()
-    for (const [label, fn] of Object.entries<F>(definitions ?? {})) {
-        const name = label.split('(', 1)[0].trim()
-        if (!name) throw new TypeError(`Filter ${kind} name must not be empty`)
-        if (functions.has(name)) throw new TypeError(`Duplicate filter ${kind} "${name}"`)
-        functions.set(name, { label, fn })
-    }
-    return functions
-}
-
 type ArrayFilterOptions<T extends object> = Partial<Pick<VisualizeConfig<T>, 'itemFilter' | 'filterUtils' | 'filterItemMethods'>>
 
 export function isFilterExpression(text: string) {
@@ -291,8 +263,8 @@ export function isFilterExpression(text: string) {
 function createFilterContext<T extends object>(arr: T[], cfg: ArrayFilterOptions<T>) {
     const filterItemMethods = parseFilterFunctions(cfg.filterItemMethods, 'item method')
     const filterUtilityFunctions = parseFilterFunctions(cfg.filterUtils, 'utility')
-    if (!filterUtilityFunctions.has('bin')) {
-        filterUtilityFunctions.set('bin', { label: 'bin(value, size) or bin(value, start, size)', fn: bin })
+    for (const [name, utility] of builtInUtilities) {
+        if (!filterUtilityFunctions.has(name)) filterUtilityFunctions.set(name, utility)
     }
     const filterUtils = Object.fromEntries([...filterUtilityFunctions].map(([name, { fn }]) => [name, fn]))
     function validateFilterItemMethods(items: readonly T[]) {
@@ -329,9 +301,21 @@ export function filterArray<T extends object>(items: T[], text: string, options:
     return query ? items.filter(createFilterContext(items, options).predicate(query)) : items
 }
 
-export function visualizeArray<T extends object>(arr: T[], cfg: Partial<VisualizeConfig<T>> = {}): HTMLDivElement {
+export interface ArrayVisualizer extends HTMLDivElement {
+    setFilter(text: string): void
+}
+
+export function visualizeArray<T extends object>(arr: T[], cfg: Partial<VisualizeConfig<T>> = {}): ArrayVisualizer {
     if (arr.length === 0) {
-        return createElement(null, 'div', ['uu-va', 'uu-va-empty', 'uu-is-empty', 'alert', 'alert-info', 'mb-0'], 'Data is empty.')
+        const empty = createElement(null, 'div', ['uu-va', 'uu-va-empty', 'uu-is-empty', 'alert', 'alert-info', 'mb-0'], 'Data is empty.')
+        let current = cfg.filter ?? ''
+        return Object.assign(empty, {
+            setFilter(text: string) {
+                if (current === text) return
+                current = text
+                cfg.onFilterChange?.(text)
+            }
+        })
     }
     const {predicate, filterUtils, filterItemMethods, filterUtilityFunctions, getFilterItem, validateFilterItemMethods} = createFilterContext(arr, cfg)
     ensureArrayStyles()
@@ -893,9 +877,7 @@ export function visualizeArray<T extends object>(arr: T[], cfg: Partial<Visualiz
     const view = createElement(null, 'div', ['uu-va'])
     const toolbar = createElement(view, 'div', ['uu-va-toolbar', 'd-flex', 'flex-wrap', 'gap-1', 'mb-2'])
     const dataToolbar = createElement(toolbar, 'div', ['uu-va-data-toolbar', 'd-flex', 'flex-grow-1', 'align-items-center', 'gap-1'])
-    const viewToolbar = createElement(toolbar, 'div', ['uu-va-view-toolbar', 'd-flex'])
-    createElement(viewToolbar, 'span', ['uu-va-view-hint', 'input-group-text'], fa('fa-eye'), {}, { title: 'View settings' })
-    const viewControls = createElement(viewToolbar, 'div', ['uu-va-view-controls', 'd-flex', 'flex-grow-1', 'flex-wrap', 'gap-1', 'px-1'])
+    const viewToolbar = createElement(toolbar, 'div', ['uu-va-view-toolbar', 'd-flex', 'flex-wrap', 'gap-1'])
     const views = [...renderStyles.map(style => builtIns[style]), ...customViews.values()]
     const viewToggle = createToggleBar(views.map(v => fa(v.icon)), viewIds.indexOf(state.renderStyle), index => {
         if (state.renderStyle === viewIds[index]) return
@@ -938,9 +920,9 @@ export function visualizeArray<T extends object>(arr: T[], cfg: Partial<Visualiz
     }
     syncToolbarLayout()
 
-    const igPropSelector = createElement(viewControls, 'div', ['uu-va-props', 'input-group', 'w-auto', 'flex-shrink-0'])
+    const igPropSelector = createElement(viewToolbar, 'div', ['uu-va-props', 'input-group', 'w-auto', 'flex-shrink-0'])
     const propSelectorBtn = createElement(igPropSelector, 'button', ['uu-btn', 'uu-va-props-btn', 'btn', 'btn-outline-secondary'], fa('fa-columns'))
-    const igSort = createElement(viewControls, 'div', ['uu-va-sort', 'input-group', 'w-auto', 'flex-shrink-0'])
+    const igSort = createElement(viewToolbar, 'div', ['uu-va-sort', 'input-group', 'w-auto', 'flex-shrink-0'])
     const sortBtn = createElement(igSort, 'button', ['uu-btn', 'uu-va-sort-btn', 'btn', 'btn-outline-secondary'], fa('fa-list-ol'), {}, {
         title: 'Sort settings', ariaLabel: 'Sort settings', ariaHasPopup: 'dialog'
     })
@@ -948,7 +930,7 @@ export function visualizeArray<T extends object>(arr: T[], cfg: Partial<Visualiz
         type: 'button', title: 'Sort history', ariaLabel: 'Sort history', ariaHasPopup: 'menu'
     })
     pagerElem.classList.add('uu-va-pager', 'ms-auto')
-    viewControls.appendChild(pagerElem)
+    viewToolbar.appendChild(pagerElem)
     const filterError = createElement(view, 'div', ['uu-va-filter-error', 'text-danger'], '', {}, { role: 'alert' })
     const propertyFilterArea = createElement(view, 'div', ['uu-va-pf', 'mb-1'])
     syncPropertyFilterPanel()
@@ -1065,7 +1047,7 @@ export function visualizeArray<T extends object>(arr: T[], cfg: Partial<Visualiz
     function sortAndPage(page = 0) {
         // update sort hint
         const sortBy = state.sortBy || []
-        sortHint.textContent = state.randomSort ? 'Random' : `${sortBy.map(s => `${s.prop} ${toArrow(s.order)}`).join(', ')}`
+        sortHint.textContent = state.randomSort ? 'Random' : sortBy.map(sortLabel).join(', ') || 'Natural order'
         sortHint.disabled = (state.sortHistory?.length || 0) === 0
 
         data = state.randomSort || sortBy.length ? filteredData.slice() : filteredData
@@ -1267,12 +1249,17 @@ export function visualizeArray<T extends object>(arr: T[], cfg: Partial<Visualiz
         syncPropertyFilterPanel()
     }
 
+    function setFilter(text: string) {
+        filter.value = text
+        const changed = state.filter !== filter.value
+        state.filter = filter.value
+        applyFilters()
+        if (changed) cfg.onFilterChange?.(state.filter)
+    }
+
     filter.addEventListener('keydown', (e) => {
         if (!e.defaultPrevented && !e.isComposing && e.keyCode !== 229 && e.key === 'Enter' && !e.shiftKey) {
-            const changed = state.filter !== filter.value
-            state.filter = filter.value
-            applyFilters()
-            if (changed) cfg.onFilterChange?.(state.filter)
+            setFilter(filter.value)
         }
     })
 
@@ -1391,5 +1378,5 @@ export function visualizeArray<T extends object>(arr: T[], cfg: Partial<Visualiz
     // logic start here
     syncRegionExistence()
     applyFilters(state.currentPage)
-    return view
+    return Object.assign(view, { setFilter })
 }
